@@ -27,6 +27,12 @@ import {
   ORDER_REFRESH_COOLDOWN_SEC,
   GIFT_MIN_INTERVAL_SEC,
   GIFT_MAX_INTERVAL_SEC,
+  EVENT_MIN_INTERVAL_SEC,
+  EVENT_MAX_INTERVAL_SEC,
+  EVENT_DURATION_SEC,
+  CAT_AFFINITY_THRESHOLDS,
+  COZY_EVENTS,
+  ACHIEVEMENTS,
   PRESTIGE_MIN_TIER,
   OFFLINE_MAX_SEC,
   OFFLINE_NIGHT_SHIFT_MAX_SEC,
@@ -49,6 +55,8 @@ import {
   getAutoMergeIntervalSec,
   getProfitMultiplier,
   getStarMultiplier,
+  getCatAffinityLevel,
+  getAchievementMultiplier,
   getSellValue,
   calculatePrestigeStars,
 } from './config.js';
@@ -59,6 +67,7 @@ import { detectDefaultLocale } from './i18n.js';
  * @typedef {{ id: string, catVariant: number, targetTier: number, baseRewardCoins: number, arrivedAt: number, isVip?: boolean, patienceSec?: number, maxPatienceSec?: number }} CustomerOrder
  * @typedef {{ ovenSpeed: number, baseTier: number, autoMerge: number, profitMult: number, expandBoard: number }} UpgradeLevels
  * @typedef {{ starterHelper: boolean, vipMagnet: boolean, richGifts: boolean, quickBoost: boolean, nightShift: boolean }} TalentState
+ * @typedef {{ id: string, remainingSec: number, durationSec: number }} ActiveCozyEvent
  * @typedef {{
  *   version: number,
  *   coins: number,
@@ -69,6 +78,10 @@ import { detectDefaultLocale } from './i18n.js';
  *   board: (BoardItem | null)[],
  *   upgrades: UpgradeLevels,
  *   talents: TalentState,
+ *   catAffinity: number[],
+ *   achievements: string[],
+ *   eventsTriggered: number,
+ *   activeEvent: ActiveCozyEvent | null,
  *   autoMergePaused: boolean,
  *   orderRefreshCooldownSec: number,
  *   orders: CustomerOrder[],
@@ -116,6 +129,7 @@ export class GameEngine {
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
+    this.eventSpawnTimer = 0;
     this.lastMergeAt = 0;
     this.comboCount = 0;
     this.incomeTickAccumulator = 0;
@@ -123,11 +137,16 @@ export class GameEngine {
     /** @type {GameState} */
     this.state = this.createFreshState(options.initialLocale || detectDefaultLocale());
     this.nextGiftDelay = this._rollGiftDelay();
+    this.nextEventDelay = this._rollEventDelay();
   }
 
   _rollGiftDelay() {
     const base = GIFT_MIN_INTERVAL_SEC + this._rng() * (GIFT_MAX_INTERVAL_SEC - GIFT_MIN_INTERVAL_SEC);
     return this.state?.talents?.richGifts ? base * 0.75 : base;
+  }
+
+  _rollEventDelay() {
+    return EVENT_MIN_INTERVAL_SEC + this._rng() * (EVENT_MAX_INTERVAL_SEC - EVENT_MIN_INTERVAL_SEC);
   }
 
   /**
@@ -211,6 +230,10 @@ export class GameEngine {
         quickBoost: false,
         nightShift: false,
       },
+      catAffinity: new Array(CAT_VARIANTS.length).fill(0),
+      achievements: [],
+      eventsTriggered: 0,
+      activeEvent: null,
       autoMergePaused: false,
       orderRefreshCooldownSec: 0,
       orders: [firstOrder],
@@ -253,7 +276,9 @@ export class GameEngine {
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
+    this.eventSpawnTimer = 0;
     this.nextGiftDelay = this._rollGiftDelay();
+    this.nextEventDelay = this._rollEventDelay();
     this.comboCount = 0;
     this.emit('reset', this.state);
     this.emit('stateChanged', this.state);
@@ -276,10 +301,81 @@ export class GameEngine {
   }
 
   /**
-   * Current global profit multiplier including upgrades, Prestige Stars, Fever, and 2x Boost.
+   * Cat Affinity level & permanent perk bonus helpers (v1.4).
+   * @param {number} catId
+   */
+  getCatAffinityInfo(catId) {
+    const idx = Math.max(0, Math.min(CAT_VARIANTS.length - 1, Math.floor(catId)));
+    const cat = CAT_VARIANTS[idx];
+    const points = this.state.catAffinity[idx] || 0;
+    const level = getCatAffinityLevel(points);
+    const curThreshold = CAT_AFFINITY_THRESHOLDS[level] || 0;
+    const nextThreshold = level < CAT_AFFINITY_THRESHOLDS.length - 1 ? CAT_AFFINITY_THRESHOLDS[level + 1] : null;
+    return {
+      cat,
+      points,
+      level,
+      curThreshold,
+      nextThreshold,
+      perkBonus: level * cat.perkPerLv,
+    };
+  }
+
+  getMaxCatAffinityLevel() {
+    let best = 0;
+    for (let i = 0; i < CAT_VARIANTS.length; i++) {
+      const lv = getCatAffinityLevel(this.state.catAffinity[i] || 0);
+      if (lv > best) best = lv;
+    }
+    return best;
+  }
+
+  /**
+   * Aggregate permanent cat perks across all 5 regular cats.
+   */
+  getCatPerkBonuses() {
+    return {
+      orderTips: getCatAffinityLevel(this.state.catAffinity[0] || 0) * CAT_VARIANTS[0].perkPerLv,
+      globalProfit: getCatAffinityLevel(this.state.catAffinity[1] || 0) * CAT_VARIANTS[1].perkPerLv,
+      feverCharge: getCatAffinityLevel(this.state.catAffinity[2] || 0) * CAT_VARIANTS[2].perkPerLv,
+      ovenSpeed: getCatAffinityLevel(this.state.catAffinity[3] || 0) * CAT_VARIANTS[3].perkPerLv,
+      mergeBonus: getCatAffinityLevel(this.state.catAffinity[4] || 0) * CAT_VARIANTS[4].perkPerLv,
+    };
+  }
+
+  getAchievementMultiplier() {
+    return getAchievementMultiplier(this.state.achievements.length);
+  }
+
+  /**
+   * Return active Cozy Event metadata + remaining time, or null.
+   */
+  getActiveEvent() {
+    const ev = this.state.activeEvent;
+    if (!ev || ev.remainingSec <= 0) return null;
+    const def = COZY_EVENTS.find((e) => e.id === ev.id);
+    if (!def) return null;
+    return { ...def, remainingSec: ev.remainingSec, durationSec: ev.durationSec };
+  }
+
+  /**
+   * Permanent profit multiplier (Upgrades × Prestige Stars × Cat Mochi Bond × Achievements).
+   */
+  getPermanentMultiplier() {
+    const catProfitMult = 1 + this.getCatPerkBonuses().globalProfit;
+    return (
+      getProfitMultiplier(this.state.upgrades.profitMult) *
+      this.getStarMultiplier() *
+      catProfitMult *
+      this.getAchievementMultiplier()
+    );
+  }
+
+  /**
+   * Current global profit multiplier including permanent perks, Fever, and 2x Boost.
    */
   getTotalMultiplier() {
-    let mult = getProfitMultiplier(this.state.upgrades.profitMult) * this.getStarMultiplier();
+    let mult = this.getPermanentMultiplier();
     if (this.state.feverRemainingSec > 0) mult *= FEVER_MULTIPLIER;
     if (this.state.boostRemainingSec > 0) mult *= BOOST_MULTIPLIER;
     return mult;
@@ -289,7 +385,7 @@ export class GameEngine {
    * Base income per second before temporary Fever/Boost multipliers.
    */
   getBaseIncomePerSec() {
-    const permMult = getProfitMultiplier(this.state.upgrades.profitMult) * this.getStarMultiplier();
+    const permMult = this.getPermanentMultiplier();
     let sum = 0;
     for (const item of this.state.board) {
       if (item && !item.isGift) {
@@ -313,7 +409,10 @@ export class GameEngine {
   }
 
   getOvenInterval() {
-    return getOvenIntervalSec(this.state.upgrades.ovenSpeed);
+    const base = getOvenIntervalSec(this.state.upgrades.ovenSpeed);
+    const catSpeedMult = 1 + this.getCatPerkBonuses().ovenSpeed;
+    const eventSpeedMult = this.state.activeEvent?.id === 'golden_oven' ? 1.5 : 1.0;
+    return Math.max(0.65, +(base / (catSpeedMult * eventSpeedMult)).toFixed(2));
   }
 
   getOvenProgress() {
@@ -406,6 +505,15 @@ export class GameEngine {
     if (this.state.orderRefreshCooldownSec > 0) {
       this.state.orderRefreshCooldownSec = Math.max(0, this.state.orderRefreshCooldownSec - clampedDt);
     }
+    if (this.state.activeEvent) {
+      this.state.activeEvent.remainingSec = Math.max(0, this.state.activeEvent.remainingSec - clampedDt);
+      if (this.state.activeEvent.remainingSec === 0) {
+        const ended = this.state.activeEvent;
+        this.state.activeEvent = null;
+        this.emit('eventEnded', { event: ended });
+        this.emit('stateChanged', this.state);
+      }
+    }
 
     // 2. Passive idle income
     const liveRate = this.getLiveIncomePerSec();
@@ -480,6 +588,36 @@ export class GameEngine {
         }
       }
     }
+
+    // 8. Positive Random Cozy Bakery Events (zero penalty!)
+    if (!this.state.activeEvent && this.state.totalMergesCompleted >= 2) {
+      this.eventSpawnTimer += clampedDt;
+      if (this.eventSpawnTimer >= this.nextEventDelay) {
+        this.eventSpawnTimer = 0;
+        this.nextEventDelay = this._rollEventDelay();
+        this.triggerCozyEvent();
+      }
+    }
+  }
+
+  /**
+   * Trigger a random (or explicitly chosen) positive Cozy Bakery Event.
+   * @param {'tea_rush' | 'golden_oven' | 'cat_parade'} [forcedId]
+   */
+  triggerCozyEvent(forcedId) {
+    const def = forcedId
+      ? COZY_EVENTS.find((e) => e.id === forcedId) || COZY_EVENTS[0]
+      : COZY_EVENTS[Math.floor(this._rng() * COZY_EVENTS.length)];
+    this.state.activeEvent = {
+      id: def.id,
+      remainingSec: EVENT_DURATION_SEC,
+      durationSec: EVENT_DURATION_SEC,
+    };
+    this.state.eventsTriggered += 1;
+    this._checkAchievements();
+    this.emit('eventStarted', { event: def, durationSec: EVENT_DURATION_SEC });
+    this.emit('stateChanged', this.state);
+    return def;
   }
 
   /**
@@ -560,6 +698,7 @@ export class GameEngine {
       };
       this.state.board[cellIdx] = newItem;
       this._recordTierUnlocked(giftTier);
+      this._checkAchievements();
       this.emit('giftOpened', { cellIdx, rewardType: 'dessert', tier: giftTier, item: newItem });
       this.emit('stateChanged', this.state);
       return { opened: true, rewardType: 'dessert', tier: giftTier };
@@ -568,6 +707,7 @@ export class GameEngine {
     this.state.board[cellIdx] = null;
     const coins = Math.max(45, Math.round(Math.max(2, this.getBaseIncomePerSec()) * 32 * this.getTotalMultiplier()));
     this._addCoins(coins);
+    this._checkAchievements();
     this.emit('giftOpened', { cellIdx, rewardType: 'coins', coins });
     this.emit('stateChanged', this.state);
     return { opened: true, rewardType: 'coins', coins };
@@ -649,12 +789,18 @@ export class GameEngine {
 
       const dessert = getDessert(newTier);
       const comboMult = 1 + (effectiveCombo - 1) * COMBO_BONUS_PER_STEP;
-      const bonusCoins = Math.max(2, Math.round(dessert.incomePerSec * 2.5 * this.getTotalMultiplier() * comboMult));
+      const catMergeMult = 1 + this.getCatPerkBonuses().mergeBonus;
+      const eventMergeMult = this.state.activeEvent?.id === 'cat_parade' ? 1.5 : 1.0;
+      const bonusCoins = Math.max(
+        2,
+        Math.round(dessert.incomePerSec * 2.5 * this.getTotalMultiplier() * comboMult * catMergeMult * eventMergeMult)
+      );
       this._addCoins(bonusCoins);
 
       const isNewDiscovery = this._recordTierUnlocked(newTier);
-      const feverGain = 6 + (effectiveCombo >= 2 ? Math.min(6, (effectiveCombo - 1) * 1.5) : 0);
-      this._addFeverProgress(feverGain);
+      const baseFever = 6 + (effectiveCombo >= 2 ? Math.min(6, (effectiveCombo - 1) * 1.5) : 0);
+      this._addFeverProgress(baseFever * eventMergeMult);
+      this._checkAchievements();
 
       this.emit('merge', {
         fromIdx,
@@ -838,7 +984,9 @@ export class GameEngine {
    * @param {CustomerOrder} order
    */
   getOrderReward(order) {
-    return Math.round(order.baseRewardCoins * this.getTotalMultiplier());
+    const catTipsMult = 1 + this.getCatPerkBonuses().orderTips;
+    const eventMult = this.state.activeEvent?.id === 'tea_rush' ? 1.5 : 1.0;
+    return Math.round(order.baseRewardCoins * this.getTotalMultiplier() * catTipsMult * eventMult);
   }
 
   /**
@@ -934,11 +1082,23 @@ export class GameEngine {
       this.state.vipOrdersCompleted += 1;
     }
 
-    this._addFeverProgress(order.isVip ? VIP_FEVER_GAIN : 35);
+    // Increase Cat Affinity bond permanently (VIP = +2, favorite dessert = +1 bonus!)
+    const catIdx = order.catVariant % CAT_VARIANTS.length;
+    const catDef = CAT_VARIANTS[catIdx];
+    const oldLv = getCatAffinityLevel(this.state.catAffinity[catIdx] || 0);
+    const heartGain = (order.isVip ? 2 : 1) + (order.targetTier === catDef.favTier ? 1 : 0);
+    this.state.catAffinity[catIdx] = (this.state.catAffinity[catIdx] || 0) + heartGain;
+    const newLv = getCatAffinityLevel(this.state.catAffinity[catIdx]);
+    if (newLv > oldLv) {
+      this.emit('catLevelUp', { catIdx, cat: catDef, newLevel: newLv, heartGain });
+    }
 
-    this.emit('orderDelivered', { cellIdx, order, reward });
+    this._addFeverProgress(order.isVip ? VIP_FEVER_GAIN : 35);
+    this._checkAchievements();
+
+    this.emit('orderDelivered', { cellIdx, order, reward, heartGain });
     this.emit('stateChanged', this.state);
-    return { success: true, reward, order };
+    return { success: true, reward, order, heartGain };
   }
 
   /**
@@ -966,12 +1126,75 @@ export class GameEngine {
    */
   _addFeverProgress(amount) {
     if (this.state.feverRemainingSec > 0) return;
-    this.state.feverProgress += amount;
+    const feverMult = 1 + this.getCatPerkBonuses().feverCharge;
+    this.state.feverProgress += amount * feverMult;
     if (this.state.feverProgress >= FEVER_THRESHOLD) {
       this.state.feverProgress = 0;
       this.state.feverRemainingSec = FEVER_DURATION_SEC;
       this.emit('feverStart', { durationSec: FEVER_DURATION_SEC });
     }
+  }
+
+  /**
+   * Evaluate all 16 Achievements and unlock any newly earned badges.
+   * @param {boolean} [silent] true during legacy save migration
+   */
+  _checkAchievements(silent = false) {
+    const owned = new Set(this.state.achievements);
+    const maxCatLv = this.getMaxCatAffinityLevel();
+    for (const ach of ACHIEVEMENTS) {
+      if (owned.has(ach.id)) continue;
+      let val = 0;
+      switch (ach.metric) {
+        case 'merges':   val = this.state.totalMergesCompleted; break;
+        case 'orders':   val = this.state.totalOrdersCompleted; break;
+        case 'vip':      val = this.state.vipOrdersCompleted; break;
+        case 'combo':    val = this.state.bestCombo; break;
+        case 'gifts':    val = this.state.giftsOpened; break;
+        case 'tier':     val = this.state.discoveredHighestTier; break;
+        case 'upgrades': val = this.state.totalUpgradesBought; break;
+        case 'expand':   val = this.state.upgrades.expandBoard; break;
+        case 'branch':   val = this.state.branchCount; break;
+        case 'catLv':    val = maxCatLv; break;
+        case 'events':   val = this.state.eventsTriggered; break;
+      }
+      if (val >= ach.target) {
+        owned.add(ach.id);
+        this.state.achievements.push(ach.id);
+        if (!silent) {
+          this.emit('achievementUnlocked', { achievement: ach, totalUnlocked: this.state.achievements.length });
+        }
+      }
+    }
+  }
+
+  /**
+   * Return progress & unlock state for every achievement in the Badges wall.
+   */
+  getAchievementList() {
+    const owned = new Set(this.state.achievements);
+    const maxCatLv = this.getMaxCatAffinityLevel();
+    return ACHIEVEMENTS.map((ach) => {
+      let current = 0;
+      switch (ach.metric) {
+        case 'merges':   current = this.state.totalMergesCompleted; break;
+        case 'orders':   current = this.state.totalOrdersCompleted; break;
+        case 'vip':      current = this.state.vipOrdersCompleted; break;
+        case 'combo':    current = this.state.bestCombo; break;
+        case 'gifts':    current = this.state.giftsOpened; break;
+        case 'tier':     current = this.state.discoveredHighestTier; break;
+        case 'upgrades': current = this.state.totalUpgradesBought; break;
+        case 'expand':   current = this.state.upgrades.expandBoard; break;
+        case 'branch':   current = this.state.branchCount; break;
+        case 'catLv':    current = maxCatLv; break;
+        case 'events':   current = this.state.eventsTriggered; break;
+      }
+      return {
+        ...ach,
+        unlocked: owned.has(ach.id),
+        progress: Math.min(ach.target, current),
+      };
+    });
   }
 
   /**
@@ -1038,6 +1261,7 @@ export class GameEngine {
       this.emit('boardExpanded', { rows: this.getBoardRows(), size: newSize });
     }
 
+    this._checkAchievements();
     this.emit('upgradeBought', { key, newLevel: currentLevel + 1, cost, evolvedCount });
     this.emit('stateChanged', this.state);
     return { success: true, newLevel: currentLevel + 1, cost, evolvedCount };
@@ -1248,6 +1472,7 @@ export class GameEngine {
     this.state.feverRemainingSec = 0;
     this.state.boostRemainingSec = 0;
     this.state.boostCooldownSec = 0;
+    this.state.activeEvent = null;
     this.state.lastSavedAt = now;
 
     this.lockedCellIdx = -1;
@@ -1255,9 +1480,12 @@ export class GameEngine {
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
+    this.eventSpawnTimer = 0;
     this.nextGiftDelay = this._rollGiftDelay();
+    this.nextEventDelay = this._rollEventDelay();
     this.comboCount = 0;
 
+    this._checkAchievements();
     this.emit('branchOpened', {
       branchCount: newBranchCount,
       starsGained: preview.starsToGain,
@@ -1495,6 +1723,43 @@ export class GameEngine {
         : fresh.totalEarned;
       const branchCount = typeof parsed.branchCount === 'number' ? Math.max(1, Math.floor(parsed.branchCount)) : 1;
 
+      const catAffinity = new Array(CAT_VARIANTS.length).fill(0);
+      if (Array.isArray(parsed.catAffinity)) {
+        for (let i = 0; i < Math.min(CAT_VARIANTS.length, parsed.catAffinity.length); i++) {
+          const val = parsed.catAffinity[i];
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            catAffinity[i] = Math.max(0, Math.floor(val));
+          }
+        }
+      }
+
+      const validAchIds = new Set(ACHIEVEMENTS.map((a) => a.id));
+      /** @type {string[]} */
+      const achievements = [];
+      if (Array.isArray(parsed.achievements)) {
+        for (const id of parsed.achievements) {
+          if (typeof id === 'string' && validAchIds.has(id) && !achievements.includes(id)) {
+            achievements.push(id);
+          }
+        }
+      }
+
+      /** @type {ActiveCozyEvent | null} */
+      let activeEvent = null;
+      if (
+        parsed.activeEvent &&
+        typeof parsed.activeEvent === 'object' &&
+        COZY_EVENTS.some((e) => e.id === parsed.activeEvent.id) &&
+        typeof parsed.activeEvent.remainingSec === 'number' &&
+        parsed.activeEvent.remainingSec > 0
+      ) {
+        activeEvent = {
+          id: parsed.activeEvent.id,
+          remainingSec: Math.min(EVENT_DURATION_SEC, parsed.activeEvent.remainingSec),
+          durationSec: EVENT_DURATION_SEC,
+        };
+      }
+
       this.state = {
         version: SAVE_VERSION,
         coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, parsed.coins) : fresh.coins,
@@ -1505,6 +1770,10 @@ export class GameEngine {
         board,
         upgrades,
         talents,
+        catAffinity,
+        achievements,
+        eventsTriggered: typeof parsed.eventsTriggered === 'number' ? Math.max(0, Math.floor(parsed.eventsTriggered)) : 0,
+        activeEvent,
         autoMergePaused: Boolean(parsed.autoMergePaused),
         orderRefreshCooldownSec: typeof parsed.orderRefreshCooldownSec === 'number' ? Math.max(0, parsed.orderRefreshCooldownSec) : 0,
         orders: orders.length > 0 ? orders : fresh.orders,
@@ -1536,6 +1805,7 @@ export class GameEngine {
         bgmMuted: Boolean(parsed.bgmMuted),
         locale: fresh.locale,
       };
+      this._checkAchievements(true);
       this.lockedCellIdx = -1;
       return true;
     } catch {

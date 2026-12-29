@@ -504,6 +504,20 @@ export class SoundSynth {
     });
   }
 
+  playEventFanfare() {
+    const notes = [587.33, 739.99, 880, 1174.66];
+    notes.forEach((n, i) => {
+      this._tone(n, 0.26, 'triangle', 0.11, i * 0.055);
+    });
+  }
+
+  playBadgeUnlock() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1567.98];
+    notes.forEach((n, i) => {
+      this._tone(n, 0.24, 'sine', 0.1, i * 0.05);
+    });
+  }
+
   playError() {
     this._tone(210, 0.12, 'sine', 0.08, 0, 160);
   }

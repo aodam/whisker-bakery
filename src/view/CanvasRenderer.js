@@ -286,7 +286,7 @@ export class CanvasRenderer {
       }
     });
 
-    this.engine.on('orderDelivered', ({ order, reward }) => {
+    this.engine.on('orderDelivered', ({ order, reward, heartGain }) => {
       const target = this.layout.orderRects.find((o) => o.orderId === order.id);
       const cx = target ? target.rect.x + target.rect.w / 2 : this.width / 2;
       const cy = target ? target.rect.y + target.rect.h / 2 : this.layout.counterRect.y + 40;
@@ -295,6 +295,38 @@ export class CanvasRenderer {
       this.spawnParticles(cx, cy, '#FFD166', order.isVip ? 22 : 14, 'star');
       if (order.isVip) this.triggerShake(2.4, 0.16);
       this.spawnFloater(cx, cy - 10, `+${formatCoins(reward)} G`, order.isVip ? '#D97706' : '#E09F1F', order.isVip ? 1.45 : 1.3);
+      if (heartGain && heartGain >= 2) {
+        this.spawnFloater(cx, cy - 32, `+${heartGain} ♥`, '#FF5C8A', 1.05);
+      }
+    });
+
+    this.engine.on('catLevelUp', ({ cat, newLevel }) => {
+      const loc = this.engine.state.locale;
+      const catName = loc === 'zh' ? cat.zh : cat.en;
+      this.spawnParticles(this.width / 2, this.layout.counterRect.y + 36, '#FF758F', 18, 'heart');
+      this.spawnParticles(this.width / 2, this.layout.counterRect.y + 36, '#FFD700', 14, 'star');
+      this.spawnFloater(
+        this.width / 2,
+        this.layout.counterRect.y + 22,
+        `💖 ${t(loc, 'catLevelUpToast', { cat: catName, lv: newLevel })}`,
+        '#DB2777',
+        1.25
+      );
+    });
+
+    this.engine.on('eventStarted', ({ event }) => {
+      const loc = this.engine.state.locale;
+      const name = loc === 'zh' ? event.zh : event.en;
+      this.triggerShake(2.2, 0.16);
+      this.spawnRing(this.width / 2, this.layout.boardRect.y + 20, 95, event.color, 0.45);
+      this.spawnParticles(this.width / 2, this.layout.boardRect.y + 20, '#FFD700', 22, 'star');
+      this.spawnFloater(
+        this.width / 2,
+        this.layout.boardRect.y + 18,
+        `${event.icon} ${t(loc, 'eventStarted', { name })}`,
+        event.color,
+        1.28
+      );
     });
 
     this.engine.on('feverStart', () => {
@@ -641,6 +673,7 @@ export class CanvasRenderer {
     }
 
     this._drawBackground(ctx);
+    this._drawEventBanner(ctx);
     this._drawCounterAndOrders(ctx);
     this._drawBoard(ctx);
     this._drawComboMeter(ctx);
@@ -690,6 +723,45 @@ export class CanvasRenderer {
       ctx.strokeRect(3, 3, this.width - 6, this.height - 6);
       ctx.restore();
     }
+  }
+
+  /**
+   * Compact animated Cozy Event pill rendered over the awning strip (zero layout shift).
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawEventBanner(ctx) {
+    const ev = this.engine.getActiveEvent();
+    if (!ev) return;
+    const loc = this.engine.state.locale;
+    const title = loc === 'zh' ? ev.zh : ev.en;
+    const desc = loc === 'zh' ? ev.descZh : ev.descEn;
+    const label = `${ev.icon} ${title} · ${desc} (${Math.ceil(ev.remainingSec)}s)`;
+
+    ctx.save();
+    ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+    const maxW = this.width - 20;
+    const pillW = Math.min(maxW, ctx.measureText(label).width + 24);
+    const pillH = 22;
+    const px = (this.width - pillW) / 2;
+    const py = 4;
+
+    roundRectPath(ctx, px, py, pillW, pillH, 11);
+    ctx.fillStyle = ev.color;
+    ctx.fill();
+    ctx.strokeStyle = '#5C3D2E';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    const pct = Math.max(0, Math.min(1, ev.remainingSec / ev.durationSec));
+    roundRectPath(ctx, px + 8, py + pillH - 4, Math.max(4, (pillW - 16) * pct), 2.2, 1.1);
+    ctx.fillStyle = 'rgba(255, 249, 196, 0.92)';
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, this.width / 2, py + pillH * 0.44, pillW - 14);
+    ctx.restore();
   }
 
   /**
@@ -750,6 +822,16 @@ export class CanvasRenderer {
       const isNarrowCard = rect.w < 195;
       const catR = Math.min(rect.h * 0.27, rect.w * (isNarrowCard ? 0.125 : 0.15), 23);
       drawCatCustomer(ctx, order.catVariant, catX, catY + (isVip ? 2 : 0), catR, this.time, hasMatchingOnBoard || isDragMatch, isVip);
+
+      // Subtle Cat Affinity heart badge beneath cat avatar when Bond Lv >= 1
+      const catAff = this.engine.getCatAffinityInfo(order.catVariant);
+      if (catAff.level > 0) {
+        ctx.fillStyle = '#DB2777';
+        ctx.font = '800 9.5px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`♥${catAff.level}`, catX, Math.min(rect.y + rect.h - (isVip ? 14 : 7), catY + catR + 7));
+      }
 
       // Desired dessert speech bubble
       const bubbleX = catX + catR + (isNarrowCard ? 5 : 10);

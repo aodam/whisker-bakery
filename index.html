@@ -99,25 +99,28 @@
     </nav>
   </div>
 
-  <!-- Discovery Celebratory Toast -->
+  <!-- Discovery / Badge Celebratory Toast -->
   <div id="toast-discovery" class="discovery-toast hidden" role="status" aria-live="polite">
     <canvas id="toast-discovery-canvas" width="72" height="72"></canvas>
+    <div id="toast-discovery-icon" class="discovery-badge-icon hidden" aria-hidden="true">🏆</div>
     <div class="discovery-text">
       <div id="toast-discovery-title" class="discovery-title">✨ New Dessert Unlocked!</div>
       <div id="toast-discovery-name" class="discovery-name">Lv.2 Choco Cookie</div>
     </div>
   </div>
 
-  <!-- 3-Tab Bakery Archive Modal (Recipes | Talents | Stats) -->
+  <!-- 5-Tab Bakery Archive Modal (Recipes | Cats | Talents | Badges | Stats) -->
   <div id="modal-recipes" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-wide">
       <div class="modal-header">
         <div class="archive-tabs" role="tablist">
           <button id="tab-recipes" class="tab-btn active" type="button" role="tab">📖 Recipes</button>
+          <button id="tab-cats" class="tab-btn" type="button" role="tab">🐱 Cats</button>
           <button id="tab-talents" class="tab-btn" type="button" role="tab">
             <span id="tab-talents-label">🌟 Talents</span>
             <span id="tab-talents-badge" class="talent-dot inline hidden">0</span>
           </button>
+          <button id="tab-badges" class="tab-btn" type="button" role="tab">🏆 Badges</button>
           <button id="tab-stats" class="tab-btn" type="button" role="tab">📊 Stats</button>
         </div>
         <button id="btn-recipes-close" class="pill-btn compact" type="button">Close</button>
@@ -128,7 +131,13 @@
         <div id="recipes-grid" class="recipes-grid"></div>
       </div>
 
-      <!-- Tab 2: Star Talents -->
+      <!-- Tab 2: Cat Affinity & Bonds -->
+      <div id="panel-cats" class="tab-panel hidden">
+        <div id="cats-note" class="talents-note panel-banner-note"></div>
+        <div id="cats-list" class="cats-list"></div>
+      </div>
+
+      <!-- Tab 3: Star Talents -->
       <div id="panel-talents" class="tab-panel hidden">
         <div class="talents-summary">
           <div>
@@ -140,7 +149,18 @@
         <div id="talents-list" class="talents-list"></div>
       </div>
 
-      <!-- Tab 3: Career Stats -->
+      <!-- Tab 4: Achievements Wall -->
+      <div id="panel-badges" class="tab-panel hidden">
+        <div class="talents-summary badges-summary">
+          <div>
+            <div id="badges-header" class="talents-points">Unlocked: 0/16</div>
+            <div id="badges-note" class="talents-note"></div>
+          </div>
+        </div>
+        <div id="badges-grid" class="badges-grid"></div>
+      </div>
+
+      <!-- Tab 5: Career Stats -->
       <div id="panel-stats" class="tab-panel hidden">
         <div id="stats-grid" class="stats-grid"></div>
         <div class="shortcuts-box">

@@ -421,6 +421,75 @@ export function runAllTests() {
     assert(engine.getComboState(clock).count === 0, 'combo expires after window');
   });
 
+  test('Cat Affinity bonds level up on served orders, reward favorite dessert & persist across Prestige', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    let levelUpFired = false;
+    engine.on('catLevelUp', ({ catIdx, newLevel }) => {
+      if (catIdx === 0 && newLevel === 1) levelUpFired = true;
+    });
+    // Cat 0 (Marmalade) loves Lv.3 Berry Donut (+2 hearts normal, +3 VIP!)
+    engine.state.orders = [
+      { id: 'fav1', catVariant: 0, targetTier: 3, baseRewardCoins: 100, arrivedAt: 1, isVip: false },
+      { id: 'fav2', catVariant: 0, targetTier: 3, baseRewardCoins: 100, arrivedAt: 2, isVip: false },
+    ];
+    engine.state.board[0] = { id: 'd1', tier: 3, createdAt: 1 };
+    engine.state.board[1] = { id: 'd2', tier: 3, createdAt: 2 };
+    const r1 = engine.deliverOrder(0, 'fav1');
+    assert(r1.success && r1.heartGain === 2, 'favorite dessert grants +2 hearts');
+    const r2 = engine.deliverOrder(1, 'fav2');
+    assert(r2.success && engine.getCatAffinityInfo(0).level === 1 && levelUpFired, 'reached Bond Lv.1 at 4 hearts');
+    assert(engine.getCatPerkBonuses().orderTips > 0, 'Marmalade Lv.1 increases order tips');
+
+    // Bond persists after Prestige
+    engine.state.highestTier = PRESTIGE_MIN_TIER;
+    engine.state.runEarned = 100000;
+    assert(engine.openNewBranch().success === true, 'branch opened');
+    assert(engine.getCatAffinityInfo(0).level === 1, 'cat affinity persists permanently across branches');
+  });
+
+  test('Cozy Bakery Events boost order payout, oven speed & merge rewards with zero penalty on expiry', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    const ord = engine.state.orders[0];
+    const baseReward = engine.getOrderReward(ord);
+    const baseOven = engine.getOvenInterval();
+
+    engine.triggerCozyEvent('tea_rush');
+    assert(engine.getOrderReward(ord) > baseReward * 1.4, 'tea_rush boosts order rewards by 1.5x');
+    assert(engine.state.eventsTriggered === 1, 'eventsTriggered incremented');
+
+    engine.triggerCozyEvent('golden_oven');
+    assert(engine.getOvenInterval() < baseOven * 0.75, 'golden_oven speeds up oven');
+
+    // Expire event cleanly
+    for (let s = 0; s < 26; s++) engine.tick(1.0);
+    assert(engine.getActiveEvent() === null, 'event expires cleanly after duration');
+  });
+
+  test('Achievements wall unlocks badges, grants permanent +3% profit each & migrates retroactively from v2/v3', () => {
+    const legacyV3 = JSON.stringify({
+      version: 3,
+      coins: 999,
+      totalEarned: 200000,
+      highestTier: 9,
+      discoveredHighestTier: 9,
+      prestigeStars: 2,
+      branchCount: 2,
+      board: [{ id: 'x', tier: 9, createdAt: 1 }, ...new Array(15).fill(null)],
+      upgrades: { ovenSpeed: 3, baseTier: 1, autoMerge: 1, profitMult: 2, expandBoard: 1 },
+      orders: [{ id: 'o1', catVariant: 0, targetTier: 5, baseRewardCoins: 500, arrivedAt: 1 }],
+      totalOrdersCompleted: 12,
+      totalMergesCompleted: 55,
+      bestCombo: 4,
+      vipOrdersCompleted: 2,
+      giftsOpened: 5,
+      lastSavedAt: 50000,
+    });
+    const engine = new GameEngine({ now: () => 55000 });
+    assert(engine.loadSerialized(legacyV3) === true, 'v3 save loads into v4');
+    assert(engine.state.achievements.length >= 8, `retroactive badges unlocked: ${engine.state.achievements.length}`);
+    assert(engine.getAchievementMultiplier() > 1.2, 'badges grant permanent profit multiplier');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

@@ -34,6 +34,15 @@ export const ORDER_REFRESH_COOLDOWN_SEC = 15;
 export const GIFT_MIN_INTERVAL_SEC = 42;
 export const GIFT_MAX_INTERVAL_SEC = 62;
 
+export const EVENT_MIN_INTERVAL_SEC = 68;
+export const EVENT_MAX_INTERVAL_SEC = 96;
+export const EVENT_DURATION_SEC = 24;
+
+export const CAT_AFFINITY_THRESHOLDS = [0, 3, 8, 16, 28, 45];
+export const CAT_MAX_AFFINITY_LEVEL = 5;
+
+export const ACHIEVEMENT_BONUS_PER_BADGE = 0.03; // +3% permanent profit per unlocked badge
+
 export const PRESTIGE_MIN_TIER = 9;
 export const STAR_BONUS_PER_STAR = 0.5; // +50% permanent global multiplier per star
 
@@ -43,7 +52,7 @@ export const OFFLINE_MIN_MODAL_SEC = 15;
 export const OFFLINE_EFFICIENCY = 0.6;
 export const OFFLINE_NIGHT_SHIFT_EFFICIENCY = 0.9;
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const SAVE_STORAGE_KEY = 'whisker_bakery_save_v1';
 
 /**
@@ -65,11 +74,67 @@ export const DESSERTS = [
 ];
 
 export const CAT_VARIANTS = [
-  { id: 0, en: 'Marmalade', zh: '小橘', body: '#F4A261', ear: '#E76F51', stripe: '#D67B34', collar: '#4ECDC4' },
-  { id: 1, en: 'Mochi',     zh: '三花', body: '#FFF8F0', ear: '#F4A261', stripe: '#4A3728', collar: '#FF6B8B' },
-  { id: 2, en: 'Cloud',     zh: '布偶', body: '#F1EFEA', ear: '#8D7B68', stripe: '#A4907C', collar: '#7B6CF6' },
-  { id: 3, en: 'Oreo',      zh: '奶牛', body: '#3D3B40', ear: '#252428', stripe: '#FFFFFF', collar: '#FFB703' },
-  { id: 4, en: 'Latte',     zh: '暹罗', body: '#EEDCC6', ear: '#5C4033', stripe: '#6F4E37', collar: '#E63946' },
+  { id: 0, en: 'Marmalade', zh: '小橘', body: '#F4A261', ear: '#E76F51', stripe: '#D67B34', collar: '#4ECDC4', favTier: 3, perkKey: 'orderTips',   perkPerLv: 0.06 },
+  { id: 1, en: 'Mochi',     zh: '三花', body: '#FFF8F0', ear: '#F4A261', stripe: '#4A3728', collar: '#FF6B8B', favTier: 5, perkKey: 'globalProfit', perkPerLv: 0.05 },
+  { id: 2, en: 'Cloud',     zh: '布偶', body: '#F1EFEA', ear: '#8D7B68', stripe: '#A4907C', collar: '#7B6CF6', favTier: 6, perkKey: 'feverCharge', perkPerLv: 0.08 },
+  { id: 3, en: 'Oreo',      zh: '奶牛', body: '#3D3B40', ear: '#252428', stripe: '#FFFFFF', collar: '#FFB703', favTier: 7, perkKey: 'ovenSpeed',   perkPerLv: 0.06 },
+  { id: 4, en: 'Latte',     zh: '暹罗', body: '#EEDCC6', ear: '#5C4033', stripe: '#6F4E37', collar: '#E63946', favTier: 9, perkKey: 'mergeBonus',  perkPerLv: 0.08 },
+];
+
+/**
+ * Positive random Cozy Bakery Events (zero penalty, boosts mid-late pacing).
+ */
+export const COZY_EVENTS = [
+  {
+    id: 'tea_rush',
+    icon: '☕',
+    color: '#D97706',
+    en: 'Afternoon Tea Rush',
+    zh: '下午茶高峰',
+    descEn: 'Order rewards ×1.5',
+    descZh: '订单收益 ×1.5',
+  },
+  {
+    id: 'golden_oven',
+    icon: '🔥',
+    color: '#EA580C',
+    en: 'Golden Oven Glow',
+    zh: '黄金烘烤时刻',
+    descEn: 'Oven bakes 1.5× faster',
+    descZh: '烤箱出炉加速 1.5×',
+  },
+  {
+    id: 'cat_parade',
+    icon: '🐾',
+    color: '#DB2777',
+    en: 'Purr-fect Parade',
+    zh: '猫咪甜品大游行',
+    descEn: 'Merge coins & Fever ×1.5',
+    descZh: '合成金币与狂热 ×1.5',
+  },
+];
+
+/**
+ * 16 permanent Milestone Achievements (+3% global profit each, up to +48%).
+ * @type {{ id: string, icon: string, metric: 'merges' | 'orders' | 'vip' | 'combo' | 'gifts' | 'tier' | 'upgrades' | 'expand' | 'branch' | 'catLv' | 'events', target: number, en: string, zh: string }[]}
+ */
+export const ACHIEVEMENTS = [
+  { id: 'ach_first_merge',  icon: '🍪', metric: 'merges',   target: 1,   en: 'First Whisk',        zh: '烘焙初体验' },
+  { id: 'ach_merge_50',     icon: '✨', metric: 'merges',   target: 50,  en: 'Master Whisk',       zh: '合成达人' },
+  { id: 'ach_merge_250',    icon: '🌟', metric: 'merges',   target: 250, en: 'Pastry Alchemist',   zh: '甜品炼金师' },
+  { id: 'ach_combo_3',      icon: '🔥', metric: 'combo',    target: 3,   en: 'Hot Streak ×3',      zh: '三连手速' },
+  { id: 'ach_combo_6',      icon: '⚡', metric: 'combo',    target: 6,   en: 'Blazing Hands ×6',   zh: '极速六连击' },
+  { id: 'ach_orders_10',    icon: '🛎️', metric: 'orders',   target: 10,  en: 'Cozy Regulars',      zh: '常客盈门' },
+  { id: 'ach_orders_50',    icon: '🏆', metric: 'orders',   target: 50,  en: 'Five-Star Service',  zh: '五星级服务' },
+  { id: 'ach_vip_1',        icon: '👑', metric: 'vip',      target: 1,   en: 'Royal Welcome',      zh: '首迎贵宾猫' },
+  { id: 'ach_vip_10',       icon: '💎', metric: 'vip',      target: 10,  en: 'VIP Whisperer',      zh: '贵宾猫挚友' },
+  { id: 'ach_gift_5',       icon: '🎁', metric: 'gifts',    target: 5,   en: 'Lucky Unboxer',      zh: '拆盒幸运星' },
+  { id: 'ach_expand',       icon: '📐', metric: 'expand',   target: 1,   en: 'Grand Tray 5×4',     zh: '豪华大烤盘' },
+  { id: 'ach_event_3',      icon: '🎉', metric: 'events',   target: 3,   en: 'Festival Host',      zh: '派对烘焙师' },
+  { id: 'ach_cat_lv2',      icon: '💖', metric: 'catLv',    target: 2,   en: 'Purring Bond',       zh: '猫咪羁绊' },
+  { id: 'ach_tier_9',       icon: '🗼', metric: 'tier',     target: 9,   en: 'Macaron Artisan',    zh: '马卡龙大师' },
+  { id: 'ach_branch_2',     icon: '🏪', metric: 'branch',   target: 2,   en: 'Bakery Franchise',   zh: '连锁分店开幕' },
+  { id: 'ach_tier_12',      icon: '🎂', metric: 'tier',     target: 12,  en: 'Royal Crown Legend', zh: '黄金皇冠传说' },
 ];
 
 /**
@@ -319,6 +384,26 @@ export function getStarMultiplier(stars) {
  */
 export function getSellValue(tier, totalMultiplier) {
   return Math.max(4, Math.round(getDessert(tier).incomePerSec * 12 * totalMultiplier));
+}
+
+/**
+ * Compute Cat Affinity level (0..5) from accumulated heart points.
+ * @param {number} points
+ */
+export function getCatAffinityLevel(points) {
+  let lv = 0;
+  for (let i = 1; i < CAT_AFFINITY_THRESHOLDS.length; i++) {
+    if (points >= CAT_AFFINITY_THRESHOLDS[i]) lv = i;
+  }
+  return Math.min(CAT_MAX_AFFINITY_LEVEL, lv);
+}
+
+/**
+ * Permanent profit multiplier granted by unlocked achievements.
+ * @param {number} unlockedCount
+ */
+export function getAchievementMultiplier(unlockedCount) {
+  return 1 + Math.max(0, unlockedCount) * ACHIEVEMENT_BONUS_PER_BADGE;
 }
 
 /**

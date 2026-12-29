@@ -9,20 +9,23 @@
  */
 
 import {
+  ACHIEVEMENT_BONUS_PER_BADGE,
   BRANCH_TALENTS,
+  CAT_VARIANTS,
   DESSERTS,
   FEVER_THRESHOLD,
   TALENT_KEYS,
   UPGRADES,
   UPGRADE_KEYS,
   getAutoMergeIntervalSec,
+  getDessert,
   getOvenIntervalSec,
   getProfitMultiplier,
   getSpawnTier,
   getUpgradeCost,
 } from '../core/config.js';
 import { formatCoins, formatDuration, t } from '../core/i18n.js';
-import { drawDessert } from './ProceduralArt.js';
+import { drawCatCustomer, drawDessert } from './ProceduralArt.js';
 
 export class UIOverlay {
   /**
@@ -36,7 +39,7 @@ export class UIOverlay {
     this.adapter = adapter;
     this.sound = sound;
     this.saveManager = saveManager;
-    /** @type {'recipes' | 'talents' | 'stats'} */
+    /** @type {'recipes' | 'cats' | 'talents' | 'badges' | 'stats'} */
     this._activeArchiveTab = 'recipes';
 
     this._cacheElements();
@@ -90,28 +93,38 @@ export class UIOverlay {
     this.btnMobileBranch = /** @type {HTMLButtonElement} */ (byId('btn-mobile-branch'));
     this.btnMobileData = /** @type {HTMLButtonElement} */ (byId('btn-mobile-data'));
 
-    // Discovery Toast
+    // Discovery / Badge Toast
     this.toastDiscovery = byId('toast-discovery');
     this.toastTitle = byId('toast-discovery-title');
     this.toastName = byId('toast-discovery-name');
     this.toastCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('toast-discovery-canvas'));
+    this.toastIcon = byId('toast-discovery-icon');
 
-    // 3-Tab Bakery Archive modal
+    // 5-Tab Bakery Archive modal
     this.modalRecipes = byId('modal-recipes');
     this.btnRecipesClose = /** @type {HTMLButtonElement} */ (byId('btn-recipes-close'));
     this.tabRecipes = /** @type {HTMLButtonElement} */ (byId('tab-recipes'));
+    this.tabCats = /** @type {HTMLButtonElement} */ (byId('tab-cats'));
     this.tabTalents = /** @type {HTMLButtonElement} */ (byId('tab-talents'));
     this.elTabTalentsLabel = byId('tab-talents-label');
     this.elTabTalentsBadge = byId('tab-talents-badge');
+    this.tabBadges = /** @type {HTMLButtonElement} */ (byId('tab-badges'));
     this.tabStats = /** @type {HTMLButtonElement} */ (byId('tab-stats'));
     this.panelRecipes = byId('panel-recipes');
+    this.panelCats = byId('panel-cats');
     this.panelTalents = byId('panel-talents');
+    this.panelBadges = byId('panel-badges');
     this.panelStats = byId('panel-stats');
     this.recipesGrid = byId('recipes-grid');
+    this.elCatsNote = byId('cats-note');
+    this.elCatsList = byId('cats-list');
     this.elTalentsHeader = byId('talents-header');
     this.elTalentsNote = byId('talents-note');
     this.btnTalentsRespec = /** @type {HTMLButtonElement} */ (byId('btn-talents-respec'));
     this.elTalentsList = byId('talents-list');
+    this.elBadgesHeader = byId('badges-header');
+    this.elBadgesNote = byId('badges-note');
+    this.elBadgesGrid = byId('badges-grid');
     this.elStatsGrid = byId('stats-grid');
     this.elStatsShortcutsTitle = byId('stats-shortcuts-title');
     this.elStatsShortcutsDesc = byId('stats-shortcuts-desc');
@@ -258,7 +271,9 @@ export class UIOverlay {
     });
     this.btnRecipesClose.addEventListener('click', () => this.closeModal(this.modalRecipes));
     this.tabRecipes.addEventListener('click', () => this.switchArchiveTab('recipes'));
+    this.tabCats.addEventListener('click', () => this.switchArchiveTab('cats'));
     this.tabTalents.addEventListener('click', () => this.switchArchiveTab('talents'));
+    this.tabBadges.addEventListener('click', () => this.switchArchiveTab('badges'));
     this.tabStats.addEventListener('click', () => this.switchArchiveTab('stats'));
 
     this.btnTalentsRespec.addEventListener('click', () => {
@@ -469,6 +484,21 @@ export class UIOverlay {
       this.adapter.happyTime();
       this.updateHUD();
     });
+    this.engine.on('eventStarted', () => {
+      this.sound.playEventFanfare();
+      this.updateHUD();
+    });
+    this.engine.on('catLevelUp', () => {
+      this.sound.playQuestClaim();
+      this.saveManager.markDirty();
+      this.updateHUD();
+    });
+    this.engine.on('achievementUnlocked', ({ achievement }) => {
+      this.sound.playBadgeUnlock();
+      this.showBadgeToast(achievement);
+      this.saveManager.markDirty();
+      this.updateHUD();
+    });
   }
 
   /**
@@ -504,8 +534,8 @@ export class UIOverlay {
   }
 
   /**
-   * Open the 3-tab Bakery Archive modal on the requested tab.
-   * @param {'recipes' | 'talents' | 'stats'} [tab]
+   * Open the 5-tab Bakery Archive modal on the requested tab.
+   * @param {'recipes' | 'cats' | 'talents' | 'badges' | 'stats'} [tab]
    */
   openArchiveModal(tab = 'recipes') {
     this.switchArchiveTab(tab);
@@ -513,27 +543,110 @@ export class UIOverlay {
   }
 
   /**
-   * @param {'recipes' | 'talents' | 'stats'} tab
+   * @param {'recipes' | 'cats' | 'talents' | 'badges' | 'stats'} tab
    */
   switchArchiveTab(tab) {
     this._activeArchiveTab = tab;
     const loc = this.engine.state.locale;
     this.btnRecipesClose.textContent = t(loc, 'close');
     this.tabRecipes.textContent = `📖 ${t(loc, 'tabRecipes')}`;
+    this.tabCats.textContent = `🐱 ${t(loc, 'tabCats')}`;
     this.elTabTalentsLabel.textContent = `🌟 ${t(loc, 'tabTalents')}`;
+    this.tabBadges.textContent = `🏆 ${t(loc, 'tabBadges')}`;
     this.tabStats.textContent = `📊 ${t(loc, 'tabStats')}`;
 
     this.tabRecipes.classList.toggle('active', tab === 'recipes');
+    this.tabCats.classList.toggle('active', tab === 'cats');
     this.tabTalents.classList.toggle('active', tab === 'talents');
+    this.tabBadges.classList.toggle('active', tab === 'badges');
     this.tabStats.classList.toggle('active', tab === 'stats');
 
     this.panelRecipes.classList.toggle('hidden', tab !== 'recipes');
+    this.panelCats.classList.toggle('hidden', tab !== 'cats');
     this.panelTalents.classList.toggle('hidden', tab !== 'talents');
+    this.panelBadges.classList.toggle('hidden', tab !== 'badges');
     this.panelStats.classList.toggle('hidden', tab !== 'stats');
 
     if (tab === 'recipes') this._renderRecipesTab();
+    else if (tab === 'cats') this._renderCatsTab();
     else if (tab === 'talents') this._renderTalentsTab();
+    else if (tab === 'badges') this._renderBadgesTab();
     else this._renderStatsTab();
+  }
+
+  _renderCatsTab() {
+    const loc = this.engine.state.locale;
+    this.elCatsNote.textContent = t(loc, 'catsNote');
+    this.elCatsList.innerHTML = '';
+
+    for (let i = 0; i < CAT_VARIANTS.length; i++) {
+      const info = this.engine.getCatAffinityInfo(i);
+      const { cat, points, level, curThreshold, nextThreshold, perkBonus } = info;
+      const fav = getDessert(cat.favTier);
+      const favName = loc === 'zh' ? fav.zh : fav.en;
+
+      const card = document.createElement('div');
+      card.className = `cat-card ${level > 0 ? 'bonded' : ''}`;
+
+      const cv = document.createElement('canvas');
+      cv.width = 108;
+      cv.height = 108;
+      cv.className = 'cat-avatar-canvas';
+      const ctx = cv.getContext('2d');
+      if (ctx) {
+        drawCatCustomer(ctx, cat.id, 54, 58, 36, 0, level >= 3, level >= 5);
+      }
+
+      const pct = nextThreshold === null
+        ? 100
+        : Math.max(0, Math.min(100, ((points - curThreshold) / Math.max(1, nextThreshold - curThreshold)) * 100));
+      const lvLabel = nextThreshold === null ? t(loc, 'catMax') : t(loc, 'catLv', { lv: level });
+      const perkPct = Math.round(perkBonus * 100);
+      const nextPerkPct = Math.round((level + 1) * cat.perkPerLv * 100);
+      const perkStr = nextThreshold === null
+        ? t(loc, `catPerks.${cat.perkKey}`, { v: perkPct })
+        : `${t(loc, `catPerks.${cat.perkKey}`, { v: perkPct })} → +${nextPerkPct}%`;
+
+      const infoEl = document.createElement('div');
+      infoEl.className = 'cat-info';
+      infoEl.innerHTML = `
+        <div class="cat-top">
+          <span class="cat-name">${loc === 'zh' ? cat.zh : cat.en}</span>
+          <span class="cat-lv-pill">♥ ${lvLabel}</span>
+        </div>
+        <div class="cat-fav">${t(loc, 'catFav', { tier: fav.tier, name: favName })} · ♥ ${points}${nextThreshold !== null ? `/${nextThreshold}` : ''}</div>
+        <div class="cat-perk">${perkStr}</div>
+        <div class="mini-progress-track"><div class="mini-progress-fill" style="width:${pct.toFixed(1)}%"></div></div>
+      `;
+
+      card.appendChild(cv);
+      card.appendChild(infoEl);
+      this.elCatsList.appendChild(card);
+    }
+  }
+
+  _renderBadgesTab() {
+    const loc = this.engine.state.locale;
+    const list = this.engine.getAchievementList();
+    const done = list.filter((a) => a.unlocked).length;
+    const pctBonus = Math.round(done * ACHIEVEMENT_BONUS_PER_BADGE * 100);
+
+    this.elBadgesHeader.textContent = t(loc, 'badgesHeader', { done, total: list.length, pct: pctBonus });
+    this.elBadgesNote.textContent = t(loc, 'badgesNote');
+    this.elBadgesGrid.innerHTML = '';
+
+    for (const ach of list) {
+      const card = document.createElement('div');
+      card.className = `badge-card ${ach.unlocked ? 'unlocked' : ''}`;
+      card.innerHTML = `
+        <div class="badge-icon">${ach.icon}</div>
+        <div class="badge-info">
+          <div class="badge-name">${loc === 'zh' ? ach.zh : ach.en}</div>
+          <div class="badge-prog">${ach.unlocked ? '✓ +3%' : `${ach.progress} / ${ach.target}`}</div>
+        </div>
+      `;
+      this.elBadgesGrid.appendChild(card);
+    }
   }
 
   _renderRecipesTab() {
@@ -632,9 +745,10 @@ export class UIOverlay {
       { label: t(loc, 'stats.totalMerges'),   val: st.totalMergesCompleted.toLocaleString() },
       { label: t(loc, 'stats.bestCombo'),     val: st.bestCombo > 0 ? `×${st.bestCombo}` : t(loc, 'stats.notYet') },
       { label: t(loc, 'stats.totalOrders'),   val: st.totalOrdersCompleted.toLocaleString() },
-      { label: t(loc, 'stats.vipOrders'),     val: st.vipOrdersCompleted.toLocaleString() },
-      { label: t(loc, 'stats.giftsOpened'),   val: st.giftsOpened.toLocaleString() },
-      { label: t(loc, 'stats.fastestBranch'), val: st.fastestBranchSec ? formatDuration(st.fastestBranchSec, loc) : t(loc, 'stats.notYet') },
+      { label: t(loc, 'stats.vipOrders'),       val: st.vipOrdersCompleted.toLocaleString() },
+      { label: t(loc, 'stats.giftsOpened'),     val: st.giftsOpened.toLocaleString() },
+      { label: t(loc, 'stats.eventsTriggered'), val: st.eventsTriggered.toLocaleString() },
+      { label: t(loc, 'stats.fastestBranch'),   val: st.fastestBranchSec ? formatDuration(st.fastestBranchSec, loc) : t(loc, 'stats.notYet') },
     ];
 
     this.elStatsGrid.innerHTML = '';
@@ -655,6 +769,8 @@ export class UIOverlay {
    */
   showDiscoveryToast(tier, dessert) {
     const loc = this.engine.state.locale;
+    this.toastCanvas.classList.remove('hidden');
+    this.toastIcon.classList.add('hidden');
     this.toastTitle.textContent = `✨ ${t(loc, 'newDiscovery')}`;
     this.toastName.textContent = `Lv.${tier} ${loc === 'zh' ? dessert.zh : dessert.en}`;
     const ctx = this.toastCanvas.getContext('2d');
@@ -667,6 +783,23 @@ export class UIOverlay {
     this._toastTimer = window.setTimeout(() => {
       this.toastDiscovery.classList.add('hidden');
     }, 3200);
+  }
+
+  /**
+   * @param {{ icon: string, en: string, zh: string }} achievement
+   */
+  showBadgeToast(achievement) {
+    const loc = this.engine.state.locale;
+    this.toastCanvas.classList.add('hidden');
+    this.toastIcon.classList.remove('hidden');
+    this.toastIcon.textContent = achievement.icon;
+    this.toastTitle.textContent = `🏆 ${t(loc, 'badgeUnlockedToast')} (+3%)`;
+    this.toastName.textContent = loc === 'zh' ? achievement.zh : achievement.en;
+    this.toastDiscovery.classList.remove('hidden');
+    window.clearTimeout(this._toastTimer);
+    this._toastTimer = window.setTimeout(() => {
+      this.toastDiscovery.classList.add('hidden');
+    }, 3000);
   }
 
   refreshTexts() {
