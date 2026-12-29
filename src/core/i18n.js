@@ -380,17 +380,18 @@ export function t(locale, key, params) {
  * @param {'floor' | 'ceil'} [rounding]
  */
 export function formatCoins(value, rounding = 'floor') {
-  if (!Number.isFinite(value) || value < 0) return '0';
+  if (!Number.isFinite(value) || value <= 0) return '0';
   if (value < 1000) {
     if (rounding === 'ceil') {
-      return String(Math.ceil(value - 1e-9));
+      const ceiled = Math.ceil(value - 1e-9);
+      return ceiled >= 1000 ? '1K' : String(ceiled);
     }
     if (value < 10 && value !== Math.floor(value)) {
       return value.toFixed(1).replace(/\.0$/, '');
     }
     return String(Math.floor(value + 1e-9));
   }
-  const units = ['K', 'M', 'B', 'T', 'Qa', 'Qi'];
+  const units = ['K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx'];
   let v = value;
   let unitIdx = -1;
   while (v >= 1000 && unitIdx < units.length - 1) {
@@ -399,18 +400,22 @@ export function formatCoins(value, rounding = 'floor') {
   }
   let decimals = v >= 100 ? 1 : 2;
   let factor = Math.pow(10, decimals);
+  let scaled = v * factor;
+  let eps = Math.max(1e-14, Math.abs(scaled) * Number.EPSILON * 8);
   let rounded = rounding === 'ceil'
-    ? Math.ceil(v * factor - 1e-9) / factor
-    : Math.floor(v * factor + 1e-9) / factor;
+    ? Math.ceil(scaled - eps) / factor
+    : Math.floor(scaled + eps) / factor;
 
   if (rounded >= 1000 && unitIdx < units.length - 1) {
     rounded /= 1000;
     unitIdx++;
     decimals = rounded >= 100 ? 1 : 2;
     factor = Math.pow(10, decimals);
+    scaled = rounded * factor;
+    eps = Math.max(1e-14, Math.abs(scaled) * Number.EPSILON * 8);
     rounded = rounding === 'ceil'
-      ? Math.ceil(rounded * factor - 1e-9) / factor
-      : Math.floor(rounded * factor + 1e-9) / factor;
+      ? Math.ceil(scaled - eps) / factor
+      : Math.floor(scaled + eps) / factor;
   }
 
   return `${rounded.toFixed(decimals).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')}${units[unitIdx]}`;

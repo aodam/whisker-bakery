@@ -1,6 +1,6 @@
-// Offline-ready Service Worker for Whisker Bakery (v1.5)
+// Offline-ready Service Worker for Whisker Bakery (v1.6)
 // Network-first for live freshness, cache fallback when offline.
-const CACHE_NAME = 'whisker-bakery-v1.5';
+const CACHE_NAME = 'whisker-bakery-v1.6';
 const PRECACHE_URLS = [
   './',
   './index.html',

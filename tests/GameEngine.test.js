@@ -490,6 +490,143 @@ export function runAllTests() {
     assert(engine.getAchievementMultiplier() > 1.2, 'badges grant permanent profit multiplier');
   });
 
+  test('Multi-branch Prestige simulation: Branch #2 accelerates smoothly with Stars, Talents & Cat Bonds', () => {
+    let seed = 1337;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    let simMs = 500_000;
+    const engine = new GameEngine({ now: () => simMs, rng, initialLocale: 'en' });
+
+    const runBranchUntilLv9 = () => {
+      for (let sec = 1; sec <= 25 * 60; sec++) {
+        simMs += 1000;
+        engine.tick(1.0);
+        if (sec % 2 === 0 && engine.getEmptyIndices().length > 0) engine.tapOven();
+        for (let i = 0; i < engine.getBoardSize(); i++) {
+          if (engine.state.board[i]?.isGift) engine.openGiftBox(i);
+        }
+        while (engine.getCurrentQuest().completed) engine.claimCurrentQuest();
+        for (const ord of [...engine.state.orders]) engine.deliverOrderByClick(ord.id);
+        let guard = 0;
+        while (engine.performAutoMerge({ protectOrders: false }) && guard++ < 20) {}
+        for (const k of /** @type {const} */ (['expandBoard', 'baseTier', 'profitMult', 'ovenSpeed', 'autoMerge'])) {
+          const lvl = engine.state.upgrades[k];
+          if (lvl < UPGRADES[k].maxLevel && engine.state.coins >= getUpgradeCost(k, lvl)) {
+            engine.buyUpgrade(k);
+          }
+        }
+        if (engine.getEmptyIndices().length === 0) {
+          let lowIdx = -1;
+          let lowTier = 99;
+          for (let i = 0; i < engine.getBoardSize(); i++) {
+            const it = engine.state.board[i];
+            if (it && !it.isGift && it.tier < lowTier) {
+              lowTier = it.tier;
+              lowIdx = i;
+            }
+          }
+          if (lowIdx >= 0) engine.sellItem(lowIdx);
+        }
+        if (engine.state.highestTier >= PRESTIGE_MIN_TIER) return sec;
+      }
+      return -1;
+    };
+
+    const run1Sec = runBranchUntilLv9();
+    assert(run1Sec > 0, `Branch #1 reached Lv.9 in ${run1Sec}s`);
+    const badgesAfter1 = engine.state.achievements.length;
+    const prestigeRes = engine.openNewBranch();
+    assert(prestigeRes.success && engine.state.branchCount === 2, 'opened Branch #2');
+    assert(engine.state.prestigeStars >= 2, 'gained >= 2 permanent stars');
+    engine.buyTalent('starterHelper');
+    engine.buyTalent('vipMagnet');
+
+    const run2Sec = runBranchUntilLv9();
+    assert(run2Sec > 0 && run2Sec < run1Sec, `Branch #2 (${run2Sec}s) faster than Branch #1 (${run1Sec}s)`);
+    assert(engine.state.achievements.length >= badgesAfter1, 'achievements preserved across prestige');
+    assert(Number.isFinite(engine.state.coins) && engine.state.coins >= 0, 'coins stay finite & non-negative');
+  });
+
+  test('Adversarial save sanitization: hostile/malformed fields recover cleanly without NaN or crashes', () => {
+    const hostile = JSON.stringify({
+      version: 99,
+      coins: -500,
+      totalEarned: null,
+      highestTier: 999,
+      board: [{ id: 'bad', tier: 999 }, { id: 'zero', tier: 0 }, null, 'corrupt'],
+      upgrades: { ovenSpeed: 999, baseTier: -3, autoMerge: 'NaN', profitMult: 5, expandBoard: 1 },
+      catAffinity: [-10, 12.9, 'oops', 9999, null, 1, 2, 3],
+      achievements: ['ach_first_merge', 'ach_first_merge', 'nonexistent_id', 123],
+      activeEvent: { id: 'fake_event', remainingSec: 9999 },
+      orders: [{ targetTier: 99 }, { targetTier: 3, catVariant: -7, isVip: true, patienceSec: -5 }],
+      locale: 'fr',
+    });
+    const engine = new GameEngine({ now: () => 50_000 });
+    assert(engine.loadSerialized(hostile) === true, 'hostile JSON sanitized safely');
+    assert(engine.state.coins === 0, 'negative coins clamped to 0');
+    assert(engine.state.highestTier === MAX_TIER, 'highestTier clamped to MAX_TIER');
+    assert(engine.state.upgrades.ovenSpeed === UPGRADES.ovenSpeed.maxLevel, 'upgrade clamped to maxLevel');
+    assert(engine.state.upgrades.baseTier === 0, 'negative upgrade clamped to 0');
+    assert(engine.state.catAffinity.length === 5 && engine.state.catAffinity[0] === 0 && engine.state.catAffinity[1] === 12, 'catAffinity sanitized');
+    assert(engine.state.achievements.filter((a) => a === 'ach_first_merge').length === 1, 'duplicate achievements deduped');
+    assert(!engine.state.achievements.includes('nonexistent_id'), 'invalid achievement dropped');
+    assert(engine.state.activeEvent === null, 'invalid event dropped');
+    assert(engine.state.orders.length === 1 && engine.state.orders[0].patienceSec === 5, 'invalid order dropped & VIP patience clamped');
+  });
+
+  test('Extreme big-number formatting preserves strict floor < ceil affordability invariant up to Qi/Sx', () => {
+    assert(formatCoins(-10, 'floor') === '0' && formatCoins(NaN, 'ceil') === '0', 'negative/NaN safe');
+    assert(formatCoins(999.4, 'ceil') === '1K', '999.4 ceils cleanly to 1K');
+    assert(formatCoins(1e15, 'floor') === '1Qa' && formatCoins(1e18, 'floor') === '1Qi', 'Qa and Qi supported');
+    assert(formatCoins(2.5e21, 'floor') === '2.5Sx', 'Sx supported');
+
+    const extremePairs = [
+      [999_999_999, 1_000_000_000],
+      [999_949_999_999, 1_000_000_000_000],
+      [42_500_000_000_000, 42_500_000_000_001],
+      [999_900_000_000_000_000, 1_000_000_000_000_000_000],
+    ];
+    for (const [coins, cost] of extremePairs) {
+      assert(
+        formatCoins(coins, 'floor') !== formatCoins(cost, 'ceil'),
+        `big-number invariant held for ${coins} vs ${cost}`
+      );
+    }
+  });
+
+  test('Simultaneous full-contention stress test (Cat Helper + VIP + Gift + Cozy Event + 5x4 Tray)', () => {
+    let clock = 200_000;
+    const engine = new GameEngine({ now: () => clock, rng: () => 0.35 });
+    engine.state.upgrades.expandBoard = 1;
+    engine.state.board = new Array(20).fill(null);
+    engine.state.upgrades.autoMerge = 12;
+    engine.state.upgrades.ovenSpeed = 15;
+    engine.state.totalMergesCompleted = 10;
+    engine.triggerCozyEvent('cat_parade');
+    engine.spawnGiftBox(19);
+    engine.spawnCustomerOrder({ forceVip: true });
+
+    for (let s = 0; s < 300; s++) {
+      clock += 1000;
+      engine.tick(1.0);
+      if (s % 15 === 0) engine.sortBoard();
+      if (s % 25 === 0) {
+        const gIdx = engine.state.board.findIndex((it) => it && it.isGift);
+        if (gIdx >= 0) engine.openGiftBox(gIdx);
+      }
+      if (engine.getEmptyIndices().length === 0) {
+        const idx = engine.state.board.findIndex((it) => it && !it.isGift);
+        if (idx >= 0) engine.sellItem(idx);
+      }
+    }
+    assert(engine.state.board.length === 20, '5x4 board invariant maintained');
+    assert(Number.isFinite(engine.state.coins) && engine.state.coins > 0, 'coins healthy under max contention');
+    const ids = engine.state.board.filter(Boolean).map((it) => it?.id);
+    assert(new Set(ids).size === ids.length, 'zero duplicate item IDs on board');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

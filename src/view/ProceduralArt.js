@@ -582,12 +582,12 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
   // Tier badge pill
   if (showBadge && !silhouette) {
     const dessert = getDessert(tier);
-    const bx = r * 0.58;
-    const by = r * 0.56;
-    const br = Math.max(9, r * 0.26);
+    const bx = r * 0.56;
+    const by = r * 0.54;
+    const br = Math.max(5.8, Math.min(r * 0.34, Math.max(6.2, r * 0.28)));
     ctx.fillStyle = tier >= 10 ? '#FFD700' : tier >= 6 ? '#FF8FA3' : '#FFF8EC';
     ctx.strokeStyle = outline;
-    ctx.lineWidth = Math.max(1.5, r * 0.05);
+    ctx.lineWidth = Math.max(1.2, r * 0.05);
     ctx.beginPath();
     ctx.arc(bx, by, br, 0, Math.PI * 2);
     ctx.fill();

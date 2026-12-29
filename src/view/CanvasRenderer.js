@@ -386,8 +386,8 @@ export class CanvasRenderer {
    * @param {number} cssHeight
    */
   resize(cssWidth, cssHeight) {
-    this.width = Math.max(290, Math.floor(cssWidth));
-    this.height = Math.max(380, Math.floor(cssHeight));
+    this.width = Math.max(280, Math.floor(cssWidth));
+    this.height = Math.max(220, Math.floor(cssHeight));
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
@@ -401,27 +401,28 @@ export class CanvasRenderer {
    */
   _computeLayout(w, h) {
     const rows = this.engine.getBoardRows();
-    const pad = Math.max(8, Math.min(16, w * 0.028));
-    const awningH = Math.max(20, Math.min(30, h * 0.044));
-    const counterH = Math.max(88, Math.min(122, h * 0.20));
-    const actionH = Math.max(58, Math.min(76, h * 0.125));
-    const gap = Math.max(8, Math.min(14, h * 0.018));
+    const compact = h < 390;
+    const pad = compact ? 5 : Math.max(8, Math.min(16, w * 0.028));
+    const awningH = compact ? Math.max(12, Math.min(18, h * 0.055)) : Math.max(20, Math.min(30, h * 0.044));
+    const counterH = compact ? Math.max(54, Math.min(72, h * 0.23)) : Math.max(88, Math.min(122, h * 0.20));
+    const actionH = compact ? Math.max(40, Math.min(50, h * 0.16)) : Math.max(58, Math.min(76, h * 0.125));
+    const gap = compact ? 5 : Math.max(8, Math.min(14, h * 0.018));
 
     const counterRect = {
       x: pad,
-      y: awningH + 4,
+      y: awningH + (compact ? 2 : 4),
       w: w - pad * 2,
       h: counterH,
     };
 
-    const availBoardH = Math.max(160, h - (counterRect.y + counterRect.h) - actionH - gap * 2 - pad);
+    const availBoardH = Math.max(80, h - (counterRect.y + counterRect.h) - actionH - gap * 2 - pad);
     const availBoardW = w - pad * 2;
 
-    const innerPad = Math.max(7, Math.min(12, availBoardW * 0.024));
-    const cellGap = Math.max(5, Math.min(9, availBoardW * 0.016));
+    const innerPad = compact ? 5 : Math.max(7, Math.min(12, availBoardW * 0.024));
+    const cellGap = compact ? 4 : Math.max(5, Math.min(9, availBoardW * 0.016));
     const maxCellW = (availBoardW - innerPad * 2 - cellGap * (BOARD_COLS - 1)) / BOARD_COLS;
     const maxCellH = (availBoardH - innerPad * 2 - cellGap * (rows - 1)) / rows;
-    const cellSize = Math.max(36, Math.floor(Math.min(maxCellW, maxCellH)));
+    const cellSize = Math.max(22, Math.floor(Math.min(maxCellW, maxCellH)));
 
     const boardW = innerPad * 2 + cellSize * BOARD_COLS + cellGap * (BOARD_COLS - 1);
     const boardH = innerPad * 2 + cellSize * rows + cellGap * (rows - 1);
@@ -499,6 +500,9 @@ export class CanvasRenderer {
    * @param {number} durationSec
    */
   triggerShake(magnitude = 2.0, durationSec = 0.14) {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
     this.screenShakeMag = Math.max(this.screenShakeMag, Math.min(3.2, magnitude));
     this.screenShake = Math.max(this.screenShake, durationSec);
   }

@@ -601,6 +601,12 @@ export class UIOverlay {
     this.tabBadges.classList.toggle('active', tab === 'badges');
     this.tabStats.classList.toggle('active', tab === 'stats');
 
+    this.tabRecipes.setAttribute('aria-selected', String(tab === 'recipes'));
+    this.tabCats.setAttribute('aria-selected', String(tab === 'cats'));
+    this.tabTalents.setAttribute('aria-selected', String(tab === 'talents'));
+    this.tabBadges.setAttribute('aria-selected', String(tab === 'badges'));
+    this.tabStats.setAttribute('aria-selected', String(tab === 'stats'));
+
     this.panelRecipes.classList.toggle('hidden', tab !== 'recipes');
     this.panelCats.classList.toggle('hidden', tab !== 'cats');
     this.panelTalents.classList.toggle('hidden', tab !== 'talents');
@@ -898,6 +904,8 @@ export class UIOverlay {
     this._setText(this.elDiscoveredStat, `${t(loc, 'discovered')}: ${st.discoveredHighestTier}/${DESSERTS.length}`);
     this._setText(this.btnMute, st.muted ? '🔇' : '🔊');
     this._setText(this.btnBgm, st.bgmMuted ? '♪✕' : '🎵');
+    this.btnMute.setAttribute('aria-pressed', String(st.muted));
+    this.btnBgm.setAttribute('aria-pressed', String(st.bgmMuted));
     this.btnBgm.classList.toggle('muted-pill', st.bgmMuted);
 
     // Unspent Talent Points golden badge on Archive button & Talents tab

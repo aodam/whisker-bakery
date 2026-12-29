@@ -1427,3 +1427,81 @@ html, body {
     grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
   }
 }
+
+/* Compact Landscape Phones & Short Embedded Portal Iframes (e.g. 844x390 / 960x540) */
+@media (max-height: 540px) and (min-width: 821px) {
+  .app-shell {
+    padding: 4px 10px 6px;
+    gap: 4px;
+  }
+
+  .hud-header {
+    padding: 4px 10px;
+    gap: 6px;
+    border-radius: 12px;
+    flex-wrap: nowrap;
+  }
+
+  .brand-title {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .currency-block {
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .coin-pill {
+    padding: 2px 9px;
+  }
+
+  .coin-value {
+    font-size: 16px;
+  }
+
+  .fever-bar-wrap {
+    width: 108px;
+    height: 22px;
+  }
+
+  .pill-btn {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  .quest-bar {
+    padding: 3px 10px;
+  }
+
+  .main-layout {
+    grid-template-columns: minmax(320px, 1fr) 316px;
+    gap: 8px;
+  }
+
+  .stage-wrap {
+    min-height: 0;
+  }
+
+  .side-panel {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .upgrade-card {
+    padding: 6px 8px;
+  }
+}
+
+/* Respect OS reduced-motion accessibility setting */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
