@@ -1247,6 +1247,19 @@ html, body {
   margin-top: 8px;
 }
 
+.decor-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 2px dashed #e7cfb2;
+}
+
+.decor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .theme-chip {
   display: flex;
   align-items: center;

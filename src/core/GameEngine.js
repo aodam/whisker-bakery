@@ -57,6 +57,7 @@ import {
   UPGRADE_KEYS,
   BRANCH_TALENTS,
   TALENT_KEYS,
+  BAKERY_DECOR,
   CAT_VARIANTS,
   QUESTS,
   BRANCH_THEMES,
@@ -94,6 +95,7 @@ import { detectDefaultLocale } from './i18n.js';
  *   board: (BoardItem | null)[],
  *   upgrades: UpgradeLevels,
  *   talents: TalentState,
+ *   decor: string[],
  *   catAffinity: number[],
  *   achievements: string[],
  *   eventsTriggered: number,
@@ -179,7 +181,8 @@ export class GameEngine {
   }
 
   _rollBalloonDelay() {
-    return BALLOON_MIN_INTERVAL_SEC + this._rng() * (BALLOON_MAX_INTERVAL_SEC - BALLOON_MIN_INTERVAL_SEC);
+    const base = BALLOON_MIN_INTERVAL_SEC + this._rng() * (BALLOON_MAX_INTERVAL_SEC - BALLOON_MIN_INTERVAL_SEC);
+    return this.state?.decor?.includes('wind_chime') ? base * 0.8 : base;
   }
 
   /**
@@ -354,6 +357,7 @@ export class GameEngine {
         quickBoost: false,
         nightShift: false,
       },
+      decor: [],
       catAffinity: new Array(CAT_VARIANTS.length).fill(0),
       achievements: [],
       eventsTriggered: 0,
@@ -508,6 +512,39 @@ export class GameEngine {
   }
 
   /**
+   * Aggregate permanent bonuses from all owned Bakery Décor collectibles (v2.3).
+   */
+  getDecorBonuses() {
+    const owned = new Set(this.state.decor || []);
+    const out = { globalProfit: 0, feverDuration: 0, balloonBonus: 0, orderTips: 0, mergeBonus: 0 };
+    for (const d of BAKERY_DECOR) {
+      if (owned.has(d.id)) {
+        out[d.perkKey] += d.perkVal;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Purchase a permanent Cozy Bakery Décor collectible (kept forever across Branches!).
+   * @param {string} decorId
+   */
+  buyDecor(decorId) {
+    const def = BAKERY_DECOR.find((d) => d.id === decorId);
+    if (!def || this.state.decor.includes(decorId)) return { success: false };
+    if (this.state.coins < def.cost) return { success: false };
+    this.state.coins -= def.cost;
+    this.state.decor.push(decorId);
+    if (decorId === 'wind_chime') {
+      this.nextBalloonDelay = Math.min(this.nextBalloonDelay, this._rollBalloonDelay());
+    }
+    this._checkAchievements();
+    this.emit('decorBought', { decor: def });
+    this.emit('stateChanged', this.state);
+    return { success: true, decor: def };
+  }
+
+  /**
    * Return active Cozy Event metadata + remaining time, or null.
    */
   getActiveEvent() {
@@ -519,15 +556,17 @@ export class GameEngine {
   }
 
   /**
-   * Permanent profit multiplier (Upgrades × Prestige Stars × Cat Mochi Bond × Achievements).
+   * Permanent profit multiplier (Upgrades × Prestige Stars × Cat Mochi Bond × Achievements × Décor).
    */
   getPermanentMultiplier() {
     const catProfitMult = 1 + this.getCatPerkBonuses().globalProfit;
+    const decorProfitMult = 1 + this.getDecorBonuses().globalProfit;
     return (
       getProfitMultiplier(this.state.upgrades.profitMult) *
       this.getStarMultiplier() *
       catProfitMult *
-      this.getAchievementMultiplier()
+      this.getAchievementMultiplier() *
+      decorProfitMult
     );
   }
 
@@ -611,6 +650,7 @@ export class GameEngine {
     const starMult = this.getStarMultiplier();
     const catBondMult = 1 + this.getCatPerkBonuses().globalProfit;
     const badgeMult = this.getAchievementMultiplier();
+    const decorMult = 1 + this.getDecorBonuses().globalProfit;
     const feverMult = this.state.feverRemainingSec > 0 ? FEVER_MULTIPLIER : 1;
     const boostMult = this.state.boostRemainingSec > 0 ? BOOST_MULTIPLIER : 1;
     const totalMult = this.getTotalMultiplier();
@@ -620,6 +660,7 @@ export class GameEngine {
       starMult,
       catBondMult,
       badgeMult,
+      decorMult,
       feverMult,
       boostMult,
       totalMult,
@@ -885,7 +926,8 @@ export class GameEngine {
     const roll = this._rng();
     const kind = forcedKind || (roll < 0.45 ? 'coins' : roll < 0.70 ? 'fever' : roll < 0.85 ? 'event' : 'gift');
     const baseRate = Math.max(2, this.getBaseIncomePerSec());
-    const coinReward = Math.max(60, Math.round(baseRate * 42 * this.getTotalMultiplier()));
+    const balloonDecorMult = 1 + this.getDecorBonuses().balloonBonus;
+    const coinReward = Math.max(60, Math.round(baseRate * 42 * this.getTotalMultiplier() * balloonDecorMult));
 
     if (kind === 'gift' && this.getEmptyIndices().length > 0) {
       const idx = this.spawnGiftBox();
@@ -1310,7 +1352,7 @@ export class GameEngine {
 
       const dessert = getDessert(newTier);
       const comboMult = 1 + (effectiveCombo - 1) * COMBO_BONUS_PER_STEP;
-      const catMergeMult = 1 + this.getCatPerkBonuses().mergeBonus;
+      const catMergeMult = 1 + this.getCatPerkBonuses().mergeBonus + this.getDecorBonuses().mergeBonus;
       const eventMergeMult = this.state.activeEvent?.id === 'cat_parade' ? 1.5 : 1.0;
       const bonusCoins = Math.max(
         2,
@@ -1505,7 +1547,7 @@ export class GameEngine {
    * @param {CustomerOrder} order
    */
   getOrderReward(order) {
-    const catTipsMult = 1 + this.getCatPerkBonuses().orderTips;
+    const catTipsMult = 1 + this.getCatPerkBonuses().orderTips + this.getDecorBonuses().orderTips;
     const eventMult = this.state.activeEvent?.id === 'tea_rush' ? 1.5 : 1.0;
     const streakState = this.getServiceStreakState();
     const nextStreakMult = streakState.count > 0
@@ -1665,8 +1707,9 @@ export class GameEngine {
     this.state.feverProgress += amount * feverMult;
     if (this.state.feverProgress >= FEVER_THRESHOLD) {
       this.state.feverProgress = 0;
-      this.state.feverRemainingSec = FEVER_DURATION_SEC;
-      this.emit('feverStart', { durationSec: FEVER_DURATION_SEC });
+      const feverDur = Math.round(FEVER_DURATION_SEC * (1 + this.getDecorBonuses().feverDuration));
+      this.state.feverRemainingSec = feverDur;
+      this.emit('feverStart', { durationSec: feverDur });
     }
   }
 
@@ -2407,6 +2450,17 @@ export class GameEngine {
         }
       }
 
+      const validDecorIds = new Set(BAKERY_DECOR.map((d) => d.id));
+      /** @type {string[]} */
+      const decor = [];
+      if (Array.isArray(parsed.decor)) {
+        for (const id of parsed.decor) {
+          if (typeof id === 'string' && validDecorIds.has(id) && !decor.includes(id)) {
+            decor.push(id);
+          }
+        }
+      }
+
       this.state = {
         version: SAVE_VERSION,
         coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, parsed.coins) : fresh.coins,
@@ -2417,6 +2471,7 @@ export class GameEngine {
         board,
         upgrades,
         talents,
+        decor,
         catAffinity,
         achievements,
         eventsTriggered: typeof parsed.eventsTriggered === 'number' ? Math.max(0, Math.floor(parsed.eventsTriggered)) : 0,

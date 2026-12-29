@@ -10,7 +10,7 @@
 
 import { BOARD_COLS, CAT_QUIPS, MAX_BOARD_SIZE, getDessert, getSellValue, getSpawnTier } from '../core/config.js';
 import { formatCoins, t } from '../core/i18n.js';
-import { drawCatCustomer, drawChefHelperCat, drawDessert, drawGiftBox, drawHeart, drawLuckyBalloon, drawStar, roundRectPath } from './ProceduralArt.js';
+import { drawBakeryDecor, drawCatCustomer, drawChefHelperCat, drawDessert, drawGiftBox, drawHeart, drawLuckyBalloon, drawStar, roundRectPath } from './ProceduralArt.js';
 
 /**
  * @typedef {{ x: number, y: number, w: number, h: number }} Rect
@@ -412,6 +412,13 @@ export class CanvasRenderer {
       );
     });
 
+    this.engine.on('decorBought', ({ decor }) => {
+      const loc = this.engine.state.locale;
+      const name = loc === 'zh' ? decor.zh : decor.en;
+      this.spawnParticles(this.width / 2, this.height * 0.35, '#FFD700', 22, 'star');
+      this.spawnFloater(this.width / 2, this.height * 0.34, `${decor.icon} ${name}!`, '#D97706', 1.25);
+    });
+
     this.engine.on('branchOpened', ({ branchCount }) => {
       this.triggerShake(3.0, 0.22);
       this._inFlightSpawnCells.clear();
@@ -787,6 +794,7 @@ export class CanvasRenderer {
 
     this._drawBackground(ctx);
     this._drawAmbientMotes(ctx, dtSec);
+    drawBakeryDecor(ctx, new Set(this.engine.state.decor || []), this.layout, this.time);
     this._drawEventBanner(ctx);
     this._drawCounterAndOrders(ctx);
     this._drawBoard(ctx);

@@ -10,6 +10,7 @@
 
 import {
   ACHIEVEMENT_BONUS_PER_BADGE,
+  BAKERY_DECOR,
   BRANCH_TALENTS,
   BRANCH_THEMES,
   CAT_VARIANTS,
@@ -150,6 +151,9 @@ export class UIOverlay {
     this.elTalentsNote = byId('talents-note');
     this.btnTalentsRespec = /** @type {HTMLButtonElement} */ (byId('btn-talents-respec'));
     this.elTalentsList = byId('talents-list');
+    this.elDecorTitle = byId('decor-title');
+    this.elDecorHint = byId('decor-hint');
+    this.elDecorGrid = byId('decor-grid');
     this.elBadgesHeader = byId('badges-header');
     this.elBadgesNote = byId('badges-note');
     this.elBadgesGrid = byId('badges-grid');
@@ -1118,6 +1122,46 @@ export class UIOverlay {
       }
       this.elTalentsList.appendChild(row);
     }
+
+    // Cozy Bakery Décor Collectibles Shop
+    this.elDecorTitle.textContent = `🛋️ ${t(loc, 'decorTitle')}`;
+    this.elDecorHint.textContent = t(loc, 'decorHint');
+    this.elDecorGrid.innerHTML = '';
+    const ownedDecor = new Set(this.engine.state.decor || []);
+    for (const d of BAKERY_DECOR) {
+      const owned = ownedDecor.has(d.id);
+      const canBuy = !owned && this.engine.state.coins >= d.cost;
+      const card = document.createElement('div');
+      card.className = `talent-card ${owned ? 'owned' : canBuy ? 'available' : ''}`;
+      card.innerHTML = `
+        <div class="talent-icon">${d.icon}</div>
+        <div class="talent-info">
+          <div class="talent-name">${loc === 'zh' ? d.zh : d.en}</div>
+          <div class="talent-desc">${loc === 'zh' ? d.perkZh : d.perkEn}</div>
+        </div>
+        <button class="talent-buy-btn" type="button"></button>
+      `;
+      const btn = /** @type {HTMLButtonElement} */ (card.querySelector('.talent-buy-btn'));
+      if (owned) {
+        btn.disabled = true;
+        btn.textContent = t(loc, 'decorOwned');
+      } else {
+        btn.disabled = !canBuy;
+        btn.textContent = `${formatCoins(d.cost, 'ceil')} G`;
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          if (this.engine.buyDecor(d.id).success) {
+            this.sound.playDiscovery();
+            this.saveManager.saveNow();
+            this._renderTalentsTab();
+            this.updateHUD();
+          } else {
+            this.sound.playError();
+          }
+        });
+      }
+      this.elDecorGrid.appendChild(card);
+    }
   }
 
   _renderStatsTab() {
@@ -1203,6 +1247,7 @@ export class UIOverlay {
       { label: t(loc, 'breakdownStars'),   val: `×${b.starMult.toFixed(2)} (★${this.engine.state.prestigeStars})`, cls: b.starMult > 1 ? 'active-buff' : '' },
       { label: t(loc, 'breakdownCatBond'), val: `×${b.catBondMult.toFixed(2)}`, cls: b.catBondMult > 1 ? 'active-buff' : '' },
       { label: t(loc, 'breakdownBadges'),  val: `×${b.badgeMult.toFixed(2)} (${this.engine.state.achievements.length})`, cls: b.badgeMult > 1 ? 'active-buff' : '' },
+      { label: t(loc, 'breakdownDecor'),   val: `×${b.decorMult.toFixed(2)} (${this.engine.state.decor.length}/${BAKERY_DECOR.length})`, cls: b.decorMult > 1 ? 'active-buff' : '' },
       { label: t(loc, 'breakdownFever'),   val: `×${b.feverMult}`, cls: b.feverMult > 1 ? 'active-buff' : '' },
       { label: t(loc, 'breakdownBoost'),   val: `×${b.boostMult}`, cls: b.boostMult > 1 ? 'active-buff' : '' },
       { label: `${t(loc, 'breakdownTotal')} (×${b.totalMult.toFixed(2)})`, val: `+${formatCoins(b.liveIncomePerSec, 'floor')}${t(loc, 'perSec')}`, cls: 'total' },

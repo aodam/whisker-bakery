@@ -738,7 +738,7 @@ export function runAllTests() {
     assert(prog.active === true && !prog.paused && prog.progress > 0 && prog.progress < 1, 'autoMerge patrol progress tracked');
 
     const b = engine.getIncomeBreakdown();
-    const product = b.goldenRecipeMult * b.starMult * b.catBondMult * b.badgeMult * b.feverMult * b.boostMult;
+    const product = b.goldenRecipeMult * b.starMult * b.catBondMult * b.badgeMult * b.decorMult * b.feverMult * b.boostMult;
     assert(Math.abs(product - b.totalMult) < 1e-9, 'breakdown factors multiply to exact totalMult');
     assert(Math.abs(b.baseTrayIncome * b.totalMult - b.liveIncomePerSec) < 1e-9, 'liveIncomePerSec matches breakdown');
 
@@ -803,6 +803,26 @@ export function runAllTests() {
     assert(plan.count >= 4 && plan.totalCost <= 5000, 'getMaxAffordableUpgrade calculates exact multi-buy');
     const bought = engine.buyUpgradeMax('ovenSpeed');
     assert(bought.success && bought.bought === plan.count && engine.state.upgrades.ovenSpeed === plan.count, 'buyUpgradeMax purchased all affordable levels');
+  });
+
+  test('Cozy Bakery Décor Collectibles apply permanent perks, extend Fever & survive Prestige', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    assert(engine.buyDecor('plant').success === false, 'rejects unaffordable decor');
+    engine.state.coins = 10_000;
+    const baseMult = engine.getPermanentMultiplier();
+    assert(engine.buyDecor('plant').success === true, 'bought Cat-Ear Plant (+5% profit)');
+    assert(engine.buyDecor('plant').success === false, 'rejects duplicate decor buy');
+    assert(engine.getPermanentMultiplier() > baseMult * 1.04, 'plant increased permanent profit');
+
+    assert(engine.buyDecor('fairy_lights').success === true, 'bought Warm Fairy Lights (+20% fever duration)');
+    engine._addFeverProgress(100);
+    assert(engine.state.feverRemainingSec === 24, 'fairy lights extended Fever duration from 20s to 24s');
+
+    // Décor survives Prestige!
+    engine.state.highestTier = PRESTIGE_MIN_TIER;
+    engine.state.runEarned = 100_000;
+    assert(engine.openNewBranch().success === true, 'opened Branch #2');
+    assert(engine.state.decor.includes('plant') && engine.state.decor.includes('fairy_lights'), 'decor kept forever across prestige');
   });
 
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {

@@ -1008,3 +1008,213 @@ export function drawChefHelperCat(ctx, cx, cy, r, time, state) {
 
   ctx.restore();
 }
+
+/**
+ * Draw all owned permanent Cozy Bakery Décor collectibles directly onto the live stage!
+ * Designed cleanly around the awning & board perimeter so they never obstruct gameplay cells.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Set<string>} owned
+ * @param {{ width: number, height: number, counterRect: {x:number,y:number,w:number,h:number}, boardRect: {x:number,y:number,w:number,h:number} }} layout
+ * @param {number} time
+ */
+export function drawBakeryDecor(ctx, owned, layout, time) {
+  if (!owned || owned.size === 0) return;
+  const outline = '#5C3D2E';
+  const awningY = Math.max(14, layout.counterRect.y - 6);
+
+  // 1. Warm Fairy Lights draped gracefully across the awning!
+  if (owned.has('fairy_lights')) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(92, 61, 46, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    const segs = Math.max(4, Math.floor(layout.width / 82));
+    const segW = layout.width / segs;
+    for (let i = 0; i < segs; i++) {
+      const x0 = i * segW;
+      const x1 = (i + 1) * segW;
+      ctx.moveTo(x0, awningY - 2);
+      ctx.quadraticCurveTo((x0 + x1) / 2, awningY + 9, x1, awningY - 2);
+    }
+    ctx.stroke();
+
+    const bulbs = segs * 2;
+    for (let i = 1; i < bulbs; i++) {
+      const bx = (i / bulbs) * layout.width;
+      const frac = (i % 2) === 1 ? 1 : 0.15;
+      const by = awningY + frac * 5.5;
+      const glow = 0.65 + 0.35 * Math.sin(time * 4 + i * 1.1);
+      ctx.fillStyle = `rgba(255, 224, 102, ${glow * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i % 2 === 0 ? '#FFF3B0' : '#FFD166';
+      ctx.beginPath();
+      ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 2. Swaying Lucky Glass Wind Chime hanging on top-right awning!
+  if (owned.has('wind_chime')) {
+    const wx = layout.width - 24;
+    const wy = awningY;
+    const sway = Math.sin(time * 2.6) * 0.14;
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(sway);
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.4;
+    // Glass bell dome
+    ctx.fillStyle = '#A9DEF9';
+    ctx.beginPath();
+    ctx.arc(0, 8, 8.5, Math.PI, 0);
+    ctx.lineTo(8.5, 13);
+    ctx.lineTo(-8.5, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Hanging red wishing paper strip
+    ctx.fillStyle = '#FF758F';
+    roundRectPath(ctx, -3.5, 16, 7, 15, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3. Cute Cat-Ear Potted Plant on the left side of the tray (when space allows)
+  const leftMargin = layout.boardRect.x;
+  const rightMargin = layout.width - (layout.boardRect.x + layout.boardRect.w);
+  if (owned.has('plant') && leftMargin >= 24) {
+    const px = Math.max(16, leftMargin * 0.5);
+    const py = layout.boardRect.y + layout.boardRect.h - 24;
+    ctx.save();
+    ctx.translate(px, py);
+    // Leaves
+    ctx.fillStyle = '#52B788';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.4;
+    const leafSway = Math.sin(time * 2.2) * 0.08;
+    ctx.save();
+    ctx.rotate(-0.35 + leafSway);
+    ctx.beginPath();
+    ctx.ellipse(-4, -14, 5, 10, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.rotate(0.3 + leafSway);
+    ctx.beginPath();
+    ctx.ellipse(5, -13, 5, 9.5, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    // Cat-ear ceramic pot
+    ctx.fillStyle = '#F4A261';
+    roundRectPath(ctx, -10, -4, 20, 16, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-9, -3);
+    ctx.lineTo(-7, -9);
+    ctx.lineTo(-3, -4);
+    ctx.moveTo(9, -3);
+    ctx.lineTo(7, -9);
+    ctx.lineTo(3, -4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. Steaming Pastel Espresso Maker on right side of the tray
+  if (owned.has('espresso') && rightMargin >= 24) {
+    const ex = layout.boardRect.x + layout.boardRect.w + Math.min(24, rightMargin * 0.5);
+    const ey = layout.boardRect.y + layout.boardRect.h - 26;
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.5;
+    // Machine body
+    ctx.fillStyle = '#FF8FA3';
+    roundRectPath(ctx, -11, -14, 22, 26, 5);
+    ctx.fill();
+    ctx.stroke();
+    // Espresso bay + little white mug
+    ctx.fillStyle = '#4A2C1D';
+    ctx.fillRect(-7, -2, 14, 10);
+    ctx.fillStyle = '#FFFFFF';
+    roundRectPath(ctx, -4, 1, 8, 7, 2);
+    ctx.fill();
+    // Gentle rising steam wisp
+    const sp = (time * 0.9) % 1;
+    ctx.globalAlpha = Math.sin(sp * Math.PI) * 0.7;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(0, -17 - sp * 12, 3 + sp * 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 5. Spinning Vintage Vinyl Player at upper-left side of tray
+  if (owned.has('vinyl') && leftMargin >= 24) {
+    const vx = Math.max(16, leftMargin * 0.5);
+    const vy = layout.boardRect.y + 44;
+    ctx.save();
+    ctx.translate(vx, vy);
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.5;
+    ctx.fillStyle = '#D99B52';
+    roundRectPath(ctx, -12, -10, 24, 20, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Spinning record disc
+    ctx.save();
+    ctx.rotate(time * 2.5);
+    ctx.fillStyle = '#2B1B12';
+    ctx.beginPath();
+    ctx.arc(-1, 0, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FF8FA3';
+    ctx.beginPath();
+    ctx.arc(-1, 0, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Floating musical note
+    const np = (time * 0.75) % 1;
+    ctx.globalAlpha = Math.sin(np * Math.PI) * 0.85;
+    ctx.fillStyle = '#7B6CF6';
+    ctx.font = '900 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('♪', 4 + Math.sin(np * 5) * 4, -12 - np * 16);
+    ctx.restore();
+  }
+
+  // 6. Gleaming Golden Paw Trophy at upper-right side of tray (or awning corner)
+  if (owned.has('trophy')) {
+    const tx = rightMargin >= 24
+      ? layout.boardRect.x + layout.boardRect.w + Math.min(24, rightMargin * 0.5)
+      : layout.width - 46;
+    const ty = rightMargin >= 24 ? layout.boardRect.y + 44 : awningY + 8;
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.5;
+    // Cup & pedestal
+    ctx.fillStyle = '#FFD700';
+    ctx.beginPath();
+    ctx.moveTo(-9, -10);
+    ctx.lineTo(9, -10);
+    ctx.quadraticCurveTo(8, 4, 0, 5);
+    ctx.quadraticCurveTo(-8, 4, -9, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#8C5300';
+    roundRectPath(ctx, -7, 6, 14, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+    drawStar(ctx, 0, -4, 4.2, '#FFF9C4', '#B45309');
+    ctx.restore();
+  }
+}
