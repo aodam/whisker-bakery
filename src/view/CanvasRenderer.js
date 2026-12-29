@@ -182,10 +182,10 @@ export class CanvasRenderer {
       }
     });
 
-    this.engine.on('ovenTap', () => {
+    this.engine.on('ovenTap', ({ isHot }) => {
       this.ovenScale = 0.92;
       const o = this.layout.ovenRect;
-      this.spawnParticles(o.x + o.w * 0.22, o.y + o.h * 0.2, '#FFFFFF', 4, 'circle');
+      this.spawnParticles(o.x + o.w * 0.22, o.y + o.h * 0.2, isHot ? '#FFD700' : '#FFFFFF', isHot ? 6 : 4, isHot ? 'star' : 'circle');
     });
 
     this.engine.on('boardFull', () => {
@@ -1524,6 +1524,8 @@ export class CanvasRenderer {
     const o = this.layout.ovenRect;
     const locale = this.engine.state.locale;
     const progress = this.engine.getOvenProgress();
+    const heat = this.engine.getOvenHeat();
+    const isHot = this.engine.isOvenHot();
     const isFull = this.engine.getEmptyIndices().length === 0;
     const spawnTier = getSpawnTier(this.engine.state.upgrades.baseTier);
     const shakeX = this.ovenShake > 0 ? Math.sin(this.time * 55) * 6 * (this.ovenShake / 0.32) : 0;
@@ -1534,7 +1536,7 @@ export class CanvasRenderer {
     ctx.translate(-o.w / 2, -o.h / 2);
 
     roundRectPath(ctx, 0, 4, o.w, o.h, 16);
-    ctx.fillStyle = isFull ? '#B96A6A' : '#C96839';
+    ctx.fillStyle = isFull ? '#B96A6A' : isHot ? '#B45309' : '#C96839';
     ctx.fill();
 
     roundRectPath(ctx, 0, 0, o.w, o.h - 4, 16);
@@ -1542,14 +1544,17 @@ export class CanvasRenderer {
     if (isFull) {
       btnGrad.addColorStop(0, '#E89B9B');
       btnGrad.addColorStop(1, '#D97B7B');
+    } else if (isHot) {
+      btnGrad.addColorStop(0, '#FFE066');
+      btnGrad.addColorStop(1, '#F59E0B');
     } else {
       btnGrad.addColorStop(0, '#FFAE6D');
       btnGrad.addColorStop(1, '#F28444');
     }
     ctx.fillStyle = btnGrad;
     ctx.fill();
-    ctx.strokeStyle = '#5C3D2E';
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = isHot ? '#92400E' : '#5C3D2E';
+    ctx.lineWidth = isHot ? 2.6 : 2.2;
     ctx.stroke();
 
     const iconR = Math.min(20, (o.h - 14) * 0.42);
@@ -1561,11 +1566,15 @@ export class CanvasRenderer {
 
     const leftX = o.h * 0.98 + 4;
     const barW = Math.max(40, o.w - leftX - 12);
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = isHot ? '#4A2C1D' : '#FFFFFF';
     ctx.font = `800 ${Math.max(12, Math.min(16, o.h * 0.24))}px system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const label = isFull ? t(locale, 'boardFull') : `🔥 ${t(locale, 'ovenTap')}`;
+    const label = isFull
+      ? t(locale, 'boardFull')
+      : isHot
+        ? `✨ ${t(locale, 'ovenHot')}`
+        : `🔥 ${t(locale, 'ovenTap')}`;
     ctx.fillText(label, leftX, o.h * 0.31, barW);
 
     const barY = o.h * 0.57;
@@ -1576,7 +1585,15 @@ export class CanvasRenderer {
 
     if (progress > 0.01) {
       roundRectPath(ctx, leftX, barY, Math.max(10, barW * progress), barH, 5.5);
-      ctx.fillStyle = isFull ? '#FFD6A5' : '#FFF3B0';
+      ctx.fillStyle = isFull ? '#FFD6A5' : isHot ? '#FFFFFF' : '#FFF3B0';
+      ctx.fill();
+    }
+
+    // Subtle warm oven-heat streak strip right beneath the bake progress bar
+    if (heat > 0.04 && !isFull) {
+      const heatY = barY + barH + 3;
+      roundRectPath(ctx, leftX, heatY, Math.max(6, barW * heat), 3.5, 1.8);
+      ctx.fillStyle = isHot ? '#EF4444' : '#FFF3B0';
       ctx.fill();
     }
 

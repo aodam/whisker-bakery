@@ -178,6 +178,9 @@ export class UIOverlay {
     this.elSfxVolVal = byId('sfx-vol-val');
     this.elBgmVolVal = byId('bgm-vol-val');
     this.btnExportSave = /** @type {HTMLButtonElement} */ (byId('btn-export-save'));
+    this.btnDownloadJson = /** @type {HTMLButtonElement} */ (byId('btn-download-json'));
+    this.btnUploadJson = /** @type {HTMLButtonElement} */ (byId('btn-upload-json'));
+    this.inputUploadJson = /** @type {HTMLInputElement} */ (document.getElementById('input-upload-json'));
     this.inputImportSave = /** @type {HTMLTextAreaElement} */ (document.getElementById('input-import-save'));
     this.btnImportSave = /** @type {HTMLButtonElement} */ (byId('btn-import-save'));
     this.elDataStatus = byId('data-status');
@@ -510,6 +513,52 @@ export class UIOverlay {
       }
       this.elDataStatus.textContent = t(this.engine.state.locale, 'exportCopied');
       this.elDataStatus.className = 'data-status ok';
+    });
+
+    this.btnDownloadJson.addEventListener('click', () => {
+      this.sound.unlock();
+      const json = JSON.stringify(JSON.parse(this.engine.serialize()), null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `whisker-bakery-save-${this.engine.getDateKey()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.sound.playQuestClaim();
+      this.elDataStatus.textContent = t(this.engine.state.locale, 'jsonDownloaded');
+      this.elDataStatus.className = 'data-status ok';
+    });
+
+    this.btnUploadJson.addEventListener('click', () => {
+      this.inputUploadJson.value = '';
+      this.inputUploadJson.click();
+    });
+
+    this.inputUploadJson.addEventListener('change', () => {
+      const file = this.inputUploadJson.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        const ok = this.engine.importSaveCode(text);
+        const loc = this.engine.state.locale;
+        if (ok) {
+          this.sound.playUpgrade();
+          this.saveManager.saveNow();
+          this.refreshTexts();
+          this.updateHUD();
+          this.elDataStatus.textContent = t(loc, 'importSuccess');
+          this.elDataStatus.className = 'data-status ok';
+        } else {
+          this.sound.playError();
+          this.elDataStatus.textContent = t(loc, 'importFailed');
+          this.elDataStatus.className = 'data-status err';
+        }
+      };
+      reader.readAsText(file);
     });
 
     this.btnImportSave.addEventListener('click', () => {
@@ -875,12 +924,13 @@ export class UIOverlay {
     const loc = this.engine.state.locale;
     const list = this.engine.getAchievementList();
     const done = list.filter((a) => a.unlocked).length;
-    const pctBonus = Math.round(done * ACHIEVEMENT_BONUS_PER_BADGE * 100);
+    const pctBonus = +(done * ACHIEVEMENT_BONUS_PER_BADGE * 100).toFixed(1);
 
     this.elBadgesHeader.textContent = t(loc, 'badgesHeader', { done, total: list.length, pct: pctBonus });
     this.elBadgesNote.textContent = t(loc, 'badgesNote');
     this.elBadgesGrid.innerHTML = '';
 
+    const perBadgePct = +(ACHIEVEMENT_BONUS_PER_BADGE * 100).toFixed(1);
     for (const ach of list) {
       const card = document.createElement('div');
       card.className = `badge-card ${ach.unlocked ? 'unlocked' : ''}`;
@@ -888,7 +938,7 @@ export class UIOverlay {
         <div class="badge-icon">${ach.icon}</div>
         <div class="badge-info">
           <div class="badge-name">${loc === 'zh' ? ach.zh : ach.en}</div>
-          <div class="badge-prog">${ach.unlocked ? '✓ +3%' : `${ach.progress} / ${ach.target}`}</div>
+          <div class="badge-prog">${ach.unlocked ? `✓ +${perBadgePct}%` : `${ach.progress} / ${ach.target}`}</div>
         </div>
       `;
       this.elBadgesGrid.appendChild(card);
@@ -1117,10 +1167,11 @@ export class UIOverlay {
    */
   showBadgeToast(achievement) {
     const loc = this.engine.state.locale;
+    const perBadgePct = +(ACHIEVEMENT_BONUS_PER_BADGE * 100).toFixed(1);
     this.toastCanvas.classList.add('hidden');
     this.toastIcon.classList.remove('hidden');
     this.toastIcon.textContent = achievement.icon;
-    this.toastTitle.textContent = `🏆 ${t(loc, 'badgeUnlockedToast')} (+3%)`;
+    this.toastTitle.textContent = `🏆 ${t(loc, 'badgeUnlockedToast')} (+${perBadgePct}%)`;
     this.toastName.textContent = loc === 'zh' ? achievement.zh : achievement.en;
     this.toastDiscovery.classList.remove('hidden');
     window.clearTimeout(this._toastTimer);
@@ -1171,6 +1222,8 @@ export class UIOverlay {
     this.elRate.title = t(loc, 'rateTooltip');
     this.btnDataClose.textContent = t(loc, 'close');
     this.btnExportSave.textContent = `📋 ${t(loc, 'exportSave')}`;
+    this.btnDownloadJson.textContent = `💾 ${t(loc, 'downloadJson')}`;
+    this.btnUploadJson.textContent = `📂 ${t(loc, 'uploadJson')}`;
     this.btnImportSave.textContent = `📥 ${t(loc, 'importSave')}`;
     this.inputImportSave.placeholder = t(loc, 'importPlaceholder');
     this.btnOpenReset.textContent = `↺ ${t(loc, 'resetSave')}`;

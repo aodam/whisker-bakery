@@ -23,6 +23,8 @@ export const COMBO_BONUS_PER_STEP = 0.2; // +20% merge coins per combo step abov
 export const CRIT_BAKE_BASE_CHANCE = 0.06;
 export const CRIT_BAKE_EVENT_BONUS = 0.08;
 export const CRIT_BAKE_TALENT_BONUS = 0.08;
+export const CRIT_BAKE_HEAT_BONUS = 0.12;
+export const OVEN_HEAT_THRESHOLD = 0.72;
 
 export const BOOST_DURATION_SEC = 60;
 export const BOOST_MULTIPLIER = 2;
@@ -72,7 +74,7 @@ export const DAILY_MISSION_POOL = [
 export const CAT_AFFINITY_THRESHOLDS = [0, 3, 8, 16, 28, 45];
 export const CAT_MAX_AFFINITY_LEVEL = 5;
 
-export const ACHIEVEMENT_BONUS_PER_BADGE = 0.03; // +3% permanent profit per unlocked badge
+export const ACHIEVEMENT_BONUS_PER_BADGE = 0.025; // +2.5% permanent profit per unlocked badge (up to +60%)
 
 export const PRESTIGE_MIN_TIER = 9;
 export const STAR_BONUS_PER_STAR = 0.5; // +50% permanent global multiplier per star
@@ -155,8 +157,8 @@ export const COZY_EVENTS = [
 ];
 
 /**
- * 16 permanent Milestone Achievements (+3% global profit each, up to +48%).
- * @type {{ id: string, icon: string, metric: 'merges' | 'orders' | 'vip' | 'combo' | 'gifts' | 'tier' | 'upgrades' | 'expand' | 'branch' | 'catLv' | 'events', target: number, en: string, zh: string }[]}
+ * 24 permanent Milestone Achievements (+2.5% global profit each, up to +60%).
+ * @type {{ id: string, icon: string, metric: 'merges' | 'orders' | 'vip' | 'combo' | 'gifts' | 'tier' | 'upgrades' | 'expand' | 'branch' | 'catLv' | 'events' | 'crits' | 'balloons' | 'streak', target: number, en: string, zh: string }[]}
  */
 export const ACHIEVEMENTS = [
   { id: 'ach_first_merge',  icon: '🍪', metric: 'merges',   target: 1,   en: 'First Whisk',        zh: '烘焙初体验' },
@@ -166,14 +168,22 @@ export const ACHIEVEMENTS = [
   { id: 'ach_combo_6',      icon: '⚡', metric: 'combo',    target: 6,   en: 'Blazing Hands ×6',   zh: '极速六连击' },
   { id: 'ach_orders_10',    icon: '🛎️', metric: 'orders',   target: 10,  en: 'Cozy Regulars',      zh: '常客盈门' },
   { id: 'ach_orders_50',    icon: '🏆', metric: 'orders',   target: 50,  en: 'Five-Star Service',  zh: '五星级服务' },
+  { id: 'ach_orders_150',   icon: '🎖️', metric: 'orders',   target: 150, en: 'Legendary Host',     zh: '传奇甜品师' },
   { id: 'ach_vip_1',        icon: '👑', metric: 'vip',      target: 1,   en: 'Royal Welcome',      zh: '首迎贵宾猫' },
   { id: 'ach_vip_10',       icon: '💎', metric: 'vip',      target: 10,  en: 'VIP Whisperer',      zh: '贵宾猫挚友' },
   { id: 'ach_gift_5',       icon: '🎁', metric: 'gifts',    target: 5,   en: 'Lucky Unboxer',      zh: '拆盒幸运星' },
+  { id: 'ach_crit_1',       icon: '🌟', metric: 'crits',    target: 1,   en: 'Golden Spark',       zh: '首次黄金暴击' },
+  { id: 'ach_crit_15',      icon: '🌠', metric: 'crits',    target: 15,  en: 'Crit Bake Master',   zh: '暴击烘焙师' },
+  { id: 'ach_balloon_1',    icon: '🎈', metric: 'balloons', target: 1,   en: 'Sky Catcher',        zh: '气球捕手' },
+  { id: 'ach_balloon_10',   icon: '🎊', metric: 'balloons', target: 10,  en: 'Lucky Sky Hunter',   zh: '招财猎手' },
+  { id: 'ach_checkin_3',    icon: '📅', metric: 'streak',   target: 3,   en: 'Cozy Regular',       zh: '三日老友' },
   { id: 'ach_expand',       icon: '📐', metric: 'expand',   target: 1,   en: 'Grand Tray 5×4',     zh: '豪华大烤盘' },
   { id: 'ach_event_3',      icon: '🎉', metric: 'events',   target: 3,   en: 'Festival Host',      zh: '派对烘焙师' },
   { id: 'ach_cat_lv2',      icon: '💖', metric: 'catLv',    target: 2,   en: 'Purring Bond',       zh: '猫咪羁绊' },
+  { id: 'ach_cat_lv5',      icon: '💞', metric: 'catLv',    target: 5,   en: 'Cat Soulmate Lv.5',  zh: '满级猫挚友' },
   { id: 'ach_tier_9',       icon: '🗼', metric: 'tier',     target: 9,   en: 'Macaron Artisan',    zh: '马卡龙大师' },
   { id: 'ach_branch_2',     icon: '🏪', metric: 'branch',   target: 2,   en: 'Bakery Franchise',   zh: '连锁分店开幕' },
+  { id: 'ach_branch_4',     icon: '🏰', metric: 'branch',   target: 4,   en: 'Grand Bakery Chain', zh: '四店传奇大亨' },
   { id: 'ach_tier_12',      icon: '🎂', metric: 'tier',     target: 12,  en: 'Royal Crown Legend', zh: '黄金皇冠传说' },
 ];
 

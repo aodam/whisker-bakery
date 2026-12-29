@@ -441,8 +441,12 @@ export class SoundSynth {
     this._rawTone(freq, duration, type, volume, delay, slideToFreq);
   }
 
-  playOvenTap() {
-    this._tone(320, 0.08, 'triangle', 0.1, 0, 440);
+  /**
+   * @param {number} [heat] 0..1 oven heat streak raises pitch subtly
+   */
+  playOvenTap(heat = 0) {
+    const mult = 1 + Math.max(0, Math.min(1, heat)) * 0.32;
+    this._tone(320 * mult, 0.08, 'triangle', 0.1, 0, 440 * mult);
   }
 
   playSpawn() {

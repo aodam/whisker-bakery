@@ -465,7 +465,7 @@ export function runAllTests() {
     assert(engine.getActiveEvent() === null, 'event expires cleanly after duration');
   });
 
-  test('Achievements wall unlocks badges, grants permanent +3% profit each & migrates retroactively from v2/v3', () => {
+  test('Achievements wall unlocks badges, grants permanent +2.5% profit each & migrates retroactively from v2/v3', () => {
     const legacyV3 = JSON.stringify({
       version: 3,
       coins: 999,
@@ -487,7 +487,7 @@ export function runAllTests() {
     const engine = new GameEngine({ now: () => 55000 });
     assert(engine.loadSerialized(legacyV3) === true, 'v3 save loads into v4');
     assert(engine.state.achievements.length >= 8, `retroactive badges unlocked: ${engine.state.achievements.length}`);
-    assert(engine.getAchievementMultiplier() > 1.2, 'badges grant permanent profit multiplier');
+    assert(engine.getAchievementMultiplier() >= 1.2, 'badges grant permanent profit multiplier');
   });
 
   test('Multi-branch Prestige simulation: Branch #2 accelerates smoothly with Stars, Talents & Cat Bonds', () => {
@@ -748,6 +748,31 @@ export function runAllTests() {
     const engine2 = new GameEngine({ now: () => 11_000 });
     assert(engine2.loadSerialized(raw) === true, 'v2.0 save reloads cleanly');
     assert(engine2.state.sfxVolume === 0.4 && engine2.state.bgmVolume === 1, 'audio volumes persisted & clamped');
+  });
+
+  test('Oven Heat Streak enters Golden Heat Zone on rapid taps, boosts Crit chance & cools cleanly', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    const coldCrit = engine.getCritBakeChance();
+    assert(engine.isOvenHot() === false, 'oven starts cool');
+    for (let i = 0; i < 4; i++) engine.tapOven();
+    assert(engine.isOvenHot() === true, '4 rapid taps enter Golden Heat Zone');
+    assert(engine.getCritBakeChance() > coldCrit + 0.1, 'Golden Heat adds +12% crit chance');
+    // Cool down over 10 idle seconds
+    for (let s = 0; s < 10; s++) engine.tick(1.0);
+    assert(engine.isOvenHot() === false && engine.getOvenHeat() === 0, 'oven cools cleanly when idle');
+  });
+
+  test('24-Badge Achievements Wall tracks crits, balloons & check-in streak and grants +2.5% each', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    assert(engine.getAchievementList().length === 24, '24 achievements registered');
+    engine.spawnFromOven(0, { forceCrit: true });
+    engine.spawnLuckyBalloon();
+    engine.popLuckyBalloon('coins');
+    engine.state.daily.streak = 3;
+    engine._checkAchievements();
+    const ids = new Set(engine.state.achievements);
+    assert(ids.has('ach_crit_1') && ids.has('ach_balloon_1') && ids.has('ach_checkin_3'), 'new v2.1 badges unlock properly');
+    assert(Math.abs(engine.getAchievementMultiplier() - (1 + engine.state.achievements.length * 0.025)) < 1e-9, '+2.5% per badge math accurate');
   });
 
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {

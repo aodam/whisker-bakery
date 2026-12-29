@@ -149,7 +149,7 @@ export class InputController {
     if (this._inRect(pt, this.renderer.layout.ovenRect)) {
       const res = this.engine.tapOven();
       if (res.boardFull) this.sound.playError();
-      else this.sound.playOvenTap();
+      else this.sound.playOvenTap(this.engine.getOvenHeat());
       return;
     }
 
@@ -320,7 +320,7 @@ export class InputController {
       this.renderer.markUserActive();
       const res = this.engine.tapOven();
       if (res.boardFull) this.sound.playError();
-      else this.sound.playOvenTap();
+      else this.sound.playOvenTap(this.engine.getOvenHeat());
     } else if (e.code === 'KeyS') {
       this.sound.unlock();
       this.renderer.markUserActive();

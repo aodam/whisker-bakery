@@ -20,6 +20,8 @@ import {
   CRIT_BAKE_BASE_CHANCE,
   CRIT_BAKE_EVENT_BONUS,
   CRIT_BAKE_TALENT_BONUS,
+  CRIT_BAKE_HEAT_BONUS,
+  OVEN_HEAT_THRESHOLD,
   BOOST_DURATION_SEC,
   BOOST_MULTIPLIER,
   BOOST_COOLDOWN_SEC,
@@ -142,6 +144,8 @@ export class GameEngine {
     this.lockedCellIdx = -1;
 
     this.ovenTimer = 0;
+    this.ovenHeat = 0;
+    this.ovenHeatHoldSec = 0;
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
@@ -395,6 +399,8 @@ export class GameEngine {
     this.state.bgmVolume = bgmVolume;
     this.lockedCellIdx = -1;
     this.ovenTimer = 0;
+    this.ovenHeat = 0;
+    this.ovenHeatHoldSec = 0;
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
@@ -699,6 +705,11 @@ export class GameEngine {
     if (this.state.orderRefreshCooldownSec > 0) {
       this.state.orderRefreshCooldownSec = Math.max(0, this.state.orderRefreshCooldownSec - clampedDt);
     }
+    if (this.ovenHeatHoldSec > 0) {
+      this.ovenHeatHoldSec = Math.max(0, this.ovenHeatHoldSec - clampedDt);
+    } else if (this.ovenHeat > 0) {
+      this.ovenHeat = Math.max(0, this.ovenHeat - clampedDt * 0.14);
+    }
     if (this.state.activeEvent) {
       this.state.activeEvent.remainingSec = Math.max(0, this.state.activeEvent.remainingSec - clampedDt);
       if (this.state.activeEvent.remainingSec === 0) {
@@ -953,6 +964,7 @@ export class GameEngine {
       this.spawnGiftBox();
     }
 
+    this._checkAchievements();
     this.emit('dailyCheckInClaimed', { day: dayDef.day, streak: this.state.daily.streak, coins, bonus: dayDef.bonus });
     this.emit('stateChanged', this.state);
     return { claimed: true, day: dayDef.day, streak: this.state.daily.streak, coins, bonus: dayDef.bonus };
@@ -1018,7 +1030,19 @@ export class GameEngine {
     let chance = CRIT_BAKE_BASE_CHANCE;
     if (this.state.activeEvent?.id === 'golden_oven') chance += CRIT_BAKE_EVENT_BONUS;
     if (this.state.talents.richGifts) chance += CRIT_BAKE_TALENT_BONUS;
-    return Math.min(0.45, chance);
+    if (this.isOvenHot()) chance += CRIT_BAKE_HEAT_BONUS;
+    return Math.min(0.48, chance);
+  }
+
+  /**
+   * True when rhythmic oven tapping has warmed the oven into the Golden Heat Zone!
+   */
+  isOvenHot() {
+    return this.ovenHeat >= OVEN_HEAT_THRESHOLD;
+  }
+
+  getOvenHeat() {
+    return this.ovenHeat;
   }
 
   /**
@@ -1097,6 +1121,7 @@ export class GameEngine {
       this.state.critBakesCount += 1;
     }
     this._recordTierUnlocked(tier);
+    this._checkAchievements();
     this.emit('spawn', { index: idx, item, isCrit });
     this.emit('stateChanged', this.state);
     return idx;
@@ -1178,9 +1203,11 @@ export class GameEngine {
       this.emit('boardFull');
       return { spawned: false, index: -1, boardFull: true };
     }
+    this.ovenHeat = Math.min(1, this.ovenHeat + 0.18);
+    this.ovenHeatHoldSec = 1.6;
     const interval = this.getOvenInterval();
     this.ovenTimer += interval * 0.36;
-    this.emit('ovenTap', { progress: this.getOvenProgress() });
+    this.emit('ovenTap', { progress: this.getOvenProgress(), heat: this.ovenHeat, isHot: this.isOvenHot() });
     if (this.ovenTimer >= interval) {
       this.ovenTimer = 0;
       const idx = this.spawnFromOven();
@@ -1619,6 +1646,9 @@ export class GameEngine {
         case 'branch':   val = this.state.branchCount; break;
         case 'catLv':    val = maxCatLv; break;
         case 'events':   val = this.state.eventsTriggered; break;
+        case 'crits':    val = this.state.critBakesCount; break;
+        case 'balloons': val = this.state.balloonsPopped; break;
+        case 'streak':   val = this.state.daily?.streak || 0; break;
       }
       if (val >= ach.target) {
         owned.add(ach.id);
@@ -1650,6 +1680,9 @@ export class GameEngine {
         case 'branch':   current = this.state.branchCount; break;
         case 'catLv':    current = maxCatLv; break;
         case 'events':   current = this.state.eventsTriggered; break;
+        case 'crits':    current = this.state.critBakesCount; break;
+        case 'balloons': current = this.state.balloonsPopped; break;
+        case 'streak':   current = this.state.daily?.streak || 0; break;
       }
       return {
         ...ach,
@@ -1940,6 +1973,8 @@ export class GameEngine {
 
     this.lockedCellIdx = -1;
     this.ovenTimer = 0;
+    this.ovenHeat = 0;
+    this.ovenHeatHoldSec = 0;
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;

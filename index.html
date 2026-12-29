@@ -260,11 +260,17 @@
           </label>
         </div>
         <button id="btn-export-save" class="action-btn secondary" type="button">📋 Copy Save Code</button>
+        <div class="modal-btn-row">
+          <button id="btn-download-json" class="action-btn secondary" type="button">💾 Download .json</button>
+          <button id="btn-upload-json" class="action-btn secondary" type="button">📂 Load .json</button>
+          <input id="input-upload-json" type="file" accept=".json,.txt" class="hidden" />
+        </div>
         <textarea id="input-import-save" class="save-textarea" rows="3" placeholder="Paste WB2:... save code here"></textarea>
         <button id="btn-import-save" class="action-btn primary" type="button">📥 Import Save Code</button>
         <div id="data-status" class="data-status"></div>
         <hr class="modal-divider" />
         <button id="btn-open-reset" class="action-btn danger" type="button">↺ Reset Bakery</button>
+        <div class="version-footnote">Whisker Bakery v2.1 · Zero-Dependency HTML5</div>
       </div>
     </div>
   </div>
