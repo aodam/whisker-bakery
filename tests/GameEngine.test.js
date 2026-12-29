@@ -923,6 +923,20 @@ export function runAllTests() {
     assert(engine2.importSaveCode('not-json-at-all') === false, 'rejects invalid file content safely');
   });
 
+  test('Petting on-stage Chef Cat Helper awards tip coins, boosts auto-merge charge & respects cooldown', () => {
+    let clock = 50_000;
+    const engine = new GameEngine({ now: () => clock });
+    assert(engine.petChefHelper().petted === false, 'cannot pet before hiring Cat Helper');
+    engine.state.upgrades.autoMerge = 2;
+    const coinsBefore = engine.state.coins;
+    const p1 = engine.petChefHelper();
+    assert(p1.petted === true && (p1.tipCoins || 0) > 0 && engine.state.coins > coinsBefore, 'petting awards purr tip');
+    assert(engine.autoMergeTimer > 0, 'petting nudges auto-merge charge forward');
+    assert(engine.petChefHelper().petted === false, '1.2s cooldown prevents spam');
+    clock += 1500;
+    assert(engine.petChefHelper().petted === true, 'petting works again after cooldown');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

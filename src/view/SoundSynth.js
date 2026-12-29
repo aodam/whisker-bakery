@@ -590,6 +590,18 @@ export class SoundSynth {
     });
   }
 
+  playCatPurr() {
+    this._tone(520, 0.09, 'sine', 0.09, 0, 740);
+    this._tone(680, 0.12, 'triangle', 0.08, 0.06, 880);
+  }
+
+  playWindChime() {
+    const notes = [1318.51, 1567.98, 2093.0];
+    notes.forEach((n, i) => {
+      this._tone(n, 0.34, 'sine', 0.065, i * 0.05);
+    });
+  }
+
   playError() {
     this._tone(210, 0.12, 'sine', 0.08, 0, 160);
   }

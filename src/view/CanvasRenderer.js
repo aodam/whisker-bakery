@@ -80,6 +80,11 @@ export class CanvasRenderer {
     this.particles = [];
     /** @type {{ x: number, y: number, text: string, color: string, life: number, maxLife: number, scale: number }[]} */
     this.floaters = [];
+    /** @type {{ x: number, y: number, vx: number, vy: number, w: number, h: number, rot: number, vrot: number, color: string, life: number, maxLife: number }[]} */
+    this.confetti = [];
+    /** @type {{ x: number, y: number, r: number } | null} */
+    this._chefHelperPos = null;
+    this._chefBounce = 0;
     /** @type {{ x: number, y: number, text: string, accent: string, life: number, maxLife: number }[]} */
     this.quipBubbles = [];
     /** @type {{ targetX: number, targetY: number, t: number, dur: number } | null} */
@@ -281,6 +286,9 @@ export class CanvasRenderer {
       if (isNewDiscovery) {
         this.spawnRing(cx, cy, toCell.w * 1.15, '#FFD700', 0.45);
         this.spawnParticles(cx, cy, '#FFD700', 22, 'star');
+        if (tier >= 9) {
+          this.spawnConfetti(tier === 12 ? 64 : 34);
+        }
       }
     });
 
@@ -430,9 +438,29 @@ export class CanvasRenderer {
       );
     });
 
+    this.engine.on('chefPetted', ({ tipCoins }) => {
+      this._chefBounce = 0.28;
+      const pos = this._chefHelperPos || { x: this.layout.boardRect.x + 26, y: this.layout.boardRect.y };
+      this.spawnParticles(pos.x, pos.y - 6, '#FF758F', 8, 'heart');
+      this.spawnFloater(
+        Math.max(70, pos.x + 12),
+        Math.max(36, pos.y - 16),
+        t(this.engine.state.locale, 'chefPurr', { v: formatCoins(tipCoins, 'floor') }),
+        '#DB2777',
+        1.0
+      );
+    });
+
+    this.engine.on('wheelSpun', ({ slice }) => {
+      if (slice?.id === 'jackpot') {
+        this.spawnConfetti(42);
+      }
+    });
+
     this.engine.on('branchOpened', ({ branchCount }) => {
       this.triggerShake(3.0, 0.22);
       this._inFlightSpawnCells.clear();
+      this.spawnConfetti(54);
       this.spawnRing(this.width / 2, this.height * 0.45, 130, '#FFD700', 0.55);
       this.spawnParticles(this.width / 2, this.height * 0.45, '#FFD700', 36, 'star');
       this.spawnParticles(this.width / 2, this.height * 0.45, '#FF8FA3', 18, 'heart');
@@ -582,6 +610,53 @@ export class CanvasRenderer {
       sortRect,
       sellRect,
     };
+  }
+
+  /**
+   * Celebratory pastel Confetti Cannon burst for major milestones (Lv.9+, Prestige, Wheel Jackpot!).
+   * Automatically skipped if OS prefers-reduced-motion is enabled.
+   * @param {number} [count]
+   */
+  spawnConfetti(count = 40) {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    const palette = ['#FF8FA3', '#FFD166', '#74D39B', '#A9DEF9', '#BDB2FF', '#F4A261'];
+    const cap = Math.min(68, count);
+    for (let i = 0; i < cap; i++) {
+      if (this.confetti.length >= 80) this.confetti.shift();
+      const fromLeft = i % 2 === 0;
+      this.confetti.push({
+        x: fromLeft ? this.width * 0.18 : this.width * 0.82,
+        y: this.height * 0.28,
+        vx: (fromLeft ? 1 : -1) * (45 + Math.random() * 140) + (Math.random() - 0.5) * 60,
+        vy: -130 - Math.random() * 160,
+        w: 6 + Math.random() * 4,
+        h: 3.5 + Math.random() * 2.5,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 11,
+        color: palette[i % palette.length],
+        life: 0,
+        maxLife: 1.5 + Math.random() * 0.9,
+      });
+    }
+  }
+
+  /**
+   * Return current screen hitbox for the on-stage Chef Cat Helper (for playful petting!).
+   */
+  getChefHelperPos() {
+    return this._chefHelperPos;
+  }
+
+  /**
+   * Trigger tactile sparkle feedback when player taps an owned Wind Chime decor on the awning.
+   */
+  ringWindChimeFx() {
+    const wx = this.width - 24;
+    const wy = Math.max(14, this.layout.counterRect.y - 6) + 12;
+    this.spawnParticles(wx, wy, '#A9DEF9', 9, 'star');
+    this.spawnFloater(Math.min(this.width - 70, wx - 16), wy + 18, t(this.engine.state.locale, 'chimeRing'), '#4B7B99', 0.95);
   }
 
   /**
@@ -791,6 +866,23 @@ export class CanvasRenderer {
       if (this._helperDash.t >= this._helperDash.dur) {
         this._helperDash = null;
       }
+    }
+    if (this._chefBounce > 0) {
+      this._chefBounce = Math.max(0, this._chefBounce - dtSec);
+    }
+
+    for (let i = this.confetti.length - 1; i >= 0; i--) {
+      const c = this.confetti[i];
+      c.life += dtSec;
+      if (c.life >= c.maxLife) {
+        this.confetti.splice(i, 1);
+        continue;
+      }
+      c.x += c.vx * dtSec;
+      c.y += c.vy * dtSec;
+      c.vy += 320 * dtSec;
+      c.vx *= 0.985;
+      c.rot += c.vrot * dtSec;
     }
 
     const ctx = this.ctx;
@@ -1320,7 +1412,10 @@ export class CanvasRenderer {
    */
   _drawChefHelper(ctx) {
     const info = this.engine.getAutoMergeProgress();
-    if (!info.active) return;
+    if (!info.active) {
+      this._chefHelperPos = null;
+      return;
+    }
 
     const br = this.layout.boardRect;
     const r = Math.max(13, Math.min(20, this.layout.cellSize * 0.28));
@@ -1328,19 +1423,19 @@ export class CanvasRenderer {
     const homeY = Math.max(this.layout.counterRect.y + this.layout.counterRect.h + r * 0.6, br.y - 2);
     const patrolOffset = info.paused ? 0 : Math.sin(this.time * 1.1) * Math.min(26, br.w * 0.08);
     let x = homeX + patrolOffset;
-    let y = homeY;
-    let dashing = false;
+    let y = homeY - (this._chefBounce > 0 ? Math.sin((this._chefBounce / 0.28) * Math.PI) * 10 : 0);
+    let dashing = this._chefBounce > 0;
 
     if (this._helperDash) {
       dashing = true;
       const p = Math.min(1, this._helperDash.t / this._helperDash.dur);
-      // Smooth dash out to target cell (0..0.45) and hop back to perch (0.45..1.0)
       const blend = p < 0.45 ? p / 0.45 : 1 - (p - 0.45) / 0.55;
       const ease = 1 - Math.pow(1 - blend, 2);
       x = x + (this._helperDash.targetX - x) * ease;
       y = y + (this._helperDash.targetY - y) * ease - Math.sin(blend * Math.PI) * 14;
     }
 
+    this._chefHelperPos = { x, y, r };
     drawChefHelperCat(ctx, x, y, r, this.time, {
       paused: info.paused,
       progress: info.progress,
@@ -1845,6 +1940,17 @@ export class CanvasRenderer {
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawParticlesAndFloaters(ctx) {
+    for (const c of this.confetti) {
+      const alpha = Math.max(0, 1 - Math.pow(c.life / c.maxLife, 1.6));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
+    }
+
     for (const rg of this.rings) {
       const alpha = Math.max(0, 1 - rg.life / rg.maxLife);
       ctx.save();

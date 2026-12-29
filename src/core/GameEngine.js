@@ -646,6 +646,27 @@ export class GameEngine {
   }
 
   /**
+   * Pet the on-stage Chef Cat Helper! Gives affectionate purr + nudges auto-merge timer +25% (1.5s cooldown).
+   */
+  petChefHelper() {
+    if (this.state.upgrades.autoMerge <= 0) return { petted: false };
+    const now = this._now();
+    if (this._lastPetAt && now - this._lastPetAt < 1200) {
+      return { petted: false, cooldown: true };
+    }
+    this._lastPetAt = now;
+    const interval = getAutoMergeIntervalSec(this.state.upgrades.autoMerge);
+    if (!this.state.autoMergePaused && Number.isFinite(interval)) {
+      this.autoMergeTimer = Math.min(interval, this.autoMergeTimer + interval * 0.25);
+    }
+    const tipCoins = Math.max(2, Math.round(Math.max(1, this.getLiveIncomePerSec()) * 0.8));
+    this._addCoins(tipCoins);
+    this.emit('chefPetted', { tipCoins, paused: this.state.autoMergePaused });
+    this.emit('stateChanged', this.state);
+    return { petted: true, tipCoins };
+  }
+
+  /**
    * Detailed transparent income multiplier ledger for the live HUD breakdown modal (v2.0).
    */
   getIncomeBreakdown() {

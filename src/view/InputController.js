@@ -145,6 +145,24 @@ export class InputController {
       return;
     }
 
+    // 0b. Playful Easter Egg: Pet the on-stage Chef Cat Helper!
+    const chefPos = this.renderer.getChefHelperPos();
+    if (chefPos && Math.hypot(pt.x - chefPos.x, pt.y - chefPos.y) <= chefPos.r * 1.35) {
+      const res = this.engine.petChefHelper();
+      if (res.petted) this.sound.playCatPurr();
+      return;
+    }
+
+    // 0c. Playful Easter Egg: Ring owned Lucky Glass Wind Chime hanging on top-right awning!
+    if (
+      (this.engine.state.decor || []).includes('wind_chime') &&
+      Math.hypot(pt.x - (this.renderer.width - 24), pt.y - (Math.max(14, this.renderer.layout.counterRect.y - 6) + 12)) <= 22
+    ) {
+      this.sound.playWindChime();
+      this.renderer.ringWindChimeFx();
+      return;
+    }
+
     // 1. Magic Oven tap
     if (this._inRect(pt, this.renderer.layout.ovenRect)) {
       const res = this.engine.tapOven();

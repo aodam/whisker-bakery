@@ -146,6 +146,10 @@
 
       <!-- Tab 1: Recipes + Interactive Flavor Lore Card -->
       <div id="panel-recipes" class="tab-panel">
+        <div class="recipe-prog-bar-wrap">
+          <span id="recipe-progress-text" class="recipe-progress-text">Collection Progress: 1 / 12 (8%)</span>
+          <div class="mini-progress-track"><div id="recipe-progress-fill" class="mini-progress-fill" style="width:8%"></div></div>
+        </div>
         <div id="recipe-detail-card" class="recipe-detail-card">
           <canvas id="recipe-detail-canvas" width="96" height="96" class="recipe-detail-thumb"></canvas>
           <div class="recipe-detail-info">
@@ -292,7 +296,7 @@
         <div id="data-status" class="data-status"></div>
         <hr class="modal-divider" />
         <button id="btn-open-reset" class="action-btn danger" type="button">↺ Reset Bakery</button>
-        <div class="version-footnote">Whisker Bakery v2.6 · Zero-Dependency HTML5</div>
+        <div class="version-footnote">Whisker Bakery v2.7 · Zero-Dependency HTML5</div>
       </div>
     </div>
   </div>

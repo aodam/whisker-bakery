@@ -156,6 +156,8 @@ export class UIOverlay {
       onPegTick: () => this.sound.playWheelTick(),
     });
     this.recipesGrid = byId('recipes-grid');
+    this.elRecipeProgressText = byId('recipe-progress-text');
+    this.elRecipeProgressFill = byId('recipe-progress-fill');
     this.elRecipeDetailCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('recipe-detail-canvas'));
     this.elRecipeDetailTitle = byId('recipe-detail-title');
     this.elRecipeDetailLore = byId('recipe-detail-lore');
@@ -1056,6 +1058,13 @@ export class UIOverlay {
   _renderRecipesTab() {
     const loc = this.engine.state.locale;
     const maxDisc = this.engine.state.discoveredHighestTier;
+    const pct = Math.round((maxDisc / DESSERTS.length) * 100);
+    this.elRecipeProgressText.textContent = t(loc, 'recipeProgress', {
+      done: maxDisc,
+      total: DESSERTS.length,
+      pct,
+    });
+    this.elRecipeProgressFill.style.width = `${pct}%`;
     if (this._selectedRecipeTier > maxDisc || this._selectedRecipeTier < 1) {
       this._selectedRecipeTier = maxDisc;
     }

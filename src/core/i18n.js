@@ -113,6 +113,9 @@ export const MESSAGES = {
     recipeTapHint: 'Tap any unlocked dessert to read its cozy tasting notes!',
     recipeLiveRate: 'Live Income: +{v}/s · Recycle: +{s} G',
     recipeFavBy: 'Favorite of: 🐱 {cat}',
+    recipeProgress: 'Collection Progress: {done} / {total} ({pct}%)',
+    chefPurr: 'Purrr~ ♥ +{v} G',
+    chimeRing: '♪ Ting-a-ling~',
     talentOwned: 'Unlocked',
     talentUnlock: 'Unlock',
     talents: {
@@ -339,6 +342,9 @@ export const MESSAGES = {
     recipeTapHint: '点击任意已解锁甜品，查看风味手账与实时产金！',
     recipeLiveRate: '当前产金：+{v}/秒 · 回收价：+{s} G',
     recipeFavBy: '最爱它的猫咪：🐱 {cat}',
+    recipeProgress: '图鉴收集进度：{done} / {total}（{pct}%）',
+    chefPurr: '呼噜噜~ ♥ +{v} G',
+    chimeRing: '♪ 叮铃铃~ 好运来',
     talentOwned: '已激活',
     talentUnlock: '解锁',
     talents: {
