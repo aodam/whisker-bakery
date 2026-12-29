@@ -26,6 +26,7 @@ import {
 } from '../core/config.js';
 import { formatCoins, formatDuration, t } from '../core/i18n.js';
 import { drawCatCustomer, drawDessert } from './ProceduralArt.js';
+import { generateBakeryCardPng } from './ShareCardGenerator.js';
 
 export class UIOverlay {
   /**
@@ -126,6 +127,9 @@ export class UIOverlay {
     this.elBadgesNote = byId('badges-note');
     this.elBadgesGrid = byId('badges-grid');
     this.elStatsGrid = byId('stats-grid');
+    this.btnShareCard = /** @type {HTMLButtonElement} */ (byId('btn-share-card'));
+    this.elShareCardStatus = byId('share-card-status');
+    this.imgShareCardPreview = /** @type {HTMLImageElement} */ (document.getElementById('share-card-preview'));
     this.elStatsShortcutsTitle = byId('stats-shortcuts-title');
     this.elStatsShortcutsDesc = byId('stats-shortcuts-desc');
 
@@ -283,6 +287,26 @@ export class UIOverlay {
         this.saveManager.saveNow();
         this._renderTalentsTab();
         this.updateHUD();
+      }
+    });
+
+    this.btnShareCard.addEventListener('click', () => {
+      this.sound.unlock();
+      try {
+        const { dataUrl, filename } = generateBakeryCardPng(this.engine);
+        this.imgShareCardPreview.src = dataUrl;
+        this.imgShareCardPreview.classList.remove('hidden');
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        this.sound.playQuestClaim();
+        this.elShareCardStatus.textContent = t(this.engine.state.locale, 'shareCardSaved');
+        this.elShareCardStatus.className = 'data-status ok';
+      } catch {
+        this.sound.playError();
       }
     });
 
@@ -515,6 +539,22 @@ export class UIOverlay {
   closeModal(modalEl) {
     modalEl.classList.add('hidden');
     this.adapter.gameplayStart();
+  }
+
+  /**
+   * Close any currently open non-blocking modal (wired to Escape shortcut).
+   */
+  closeTopModal() {
+    for (const modal of [this.modalReset, this.modalData, this.modalPrestige, this.modalRecipes]) {
+      if (!modal.classList.contains('hidden')) {
+        this.closeModal(modal);
+        return;
+      }
+    }
+    if (this.sidePanel.classList.contains('drawer-open')) {
+      this.sidePanel.classList.remove('drawer-open');
+      this.drawerBackdrop.classList.add('hidden');
+    }
   }
 
   /**
@@ -759,6 +799,7 @@ export class UIOverlay {
       this.elStatsGrid.appendChild(tile);
     }
 
+    this.btnShareCard.textContent = `📸 ${t(loc, 'shareCardBtn')}`;
     this.elStatsShortcutsTitle.textContent = `⌨ ${t(loc, 'stats.shortcutsTitle')}`;
     this.elStatsShortcutsDesc.textContent = t(loc, 'stats.shortcutsDesc');
   }

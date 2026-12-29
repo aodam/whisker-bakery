@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * CrazyGames SDK v3 adapter skeleton.
+ * CrazyGames SDK v3 adapter (v1.5).
  * Automatically activated when window.CrazyGames.SDK is injected by CrazyGames.
+ * Implements loadingStart/Stop, gameplayStart/Stop, happytime, muteAudio sync & rewarded ads.
  */
 import { WebAdapter } from './WebAdapter.js';
 
@@ -13,6 +14,7 @@ export class CrazyGamesAdapter extends WebAdapter {
     this.supportsAds = true;
     /** @type {any} */
     this._sdk = null;
+    this._gameplayActive = false;
   }
 
   async init() {
@@ -28,17 +30,37 @@ export class CrazyGamesAdapter extends WebAdapter {
     }
   }
 
-  gameplayStart() {
+  loadingStart() {
     try {
-      this._sdk?.game?.gameplayStart();
+      this._sdk?.game?.loadingStart?.();
+    } catch {
+      // no-op
+    }
+  }
+
+  loadingStop() {
+    try {
+      this._sdk?.game?.loadingStop?.();
+    } catch {
+      // no-op
+    }
+  }
+
+  gameplayStart() {
+    if (this._gameplayActive) return;
+    this._gameplayActive = true;
+    try {
+      this._sdk?.game?.gameplayStart?.();
     } catch {
       // no-op
     }
   }
 
   gameplayStop() {
+    if (!this._gameplayActive) return;
+    this._gameplayActive = false;
     try {
-      this._sdk?.game?.gameplayStop();
+      this._sdk?.game?.gameplayStop?.();
     } catch {
       // no-op
     }
@@ -46,10 +68,40 @@ export class CrazyGamesAdapter extends WebAdapter {
 
   happyTime() {
     try {
-      this._sdk?.game?.happytime();
+      this._sdk?.game?.happytime?.();
     } catch {
       // no-op
     }
+  }
+
+  /**
+   * Sync CrazyGames portal muteAudio setting with in-game audio.
+   * @param {(muted: boolean) => void} cb
+   */
+  onAudioMuteChange(cb) {
+    try {
+      if (typeof this._sdk?.game?.settings?.muteAudio === 'boolean') {
+        cb(this._sdk.game.settings.muteAudio);
+      }
+      if (typeof this._sdk?.game?.addSettingsChangeListener === 'function') {
+        const listener = (/** @type {any} */ settings) => {
+          if (typeof settings?.muteAudio === 'boolean') {
+            cb(settings.muteAudio);
+          }
+        };
+        this._sdk.game.addSettingsChangeListener(listener);
+        return () => {
+          try {
+            this._sdk?.game?.removeSettingsChangeListener?.(listener);
+          } catch {
+            // no-op
+          }
+        };
+      }
+    } catch {
+      // no-op
+    }
+    return () => {};
   }
 
   /**
@@ -61,10 +113,18 @@ export class CrazyGamesAdapter extends WebAdapter {
     return new Promise((resolve) => {
       try {
         this._sdk.ad.requestAd('rewarded', {
-          adFinished: () => resolve(true),
-          adError: () => resolve(false),
+          adStarted: () => this.gameplayStop(),
+          adFinished: () => {
+            this.gameplayStart();
+            resolve(true);
+          },
+          adError: () => {
+            this.gameplayStart();
+            resolve(false);
+          },
         });
       } catch {
+        this.gameplayStart();
         resolve(false);
       }
     });

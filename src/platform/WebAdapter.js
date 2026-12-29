@@ -13,6 +13,14 @@ export class WebAdapter {
     // Nothing async needed on plain web
   }
 
+  loadingStart() {
+    // Mapped to CrazyGames/Poki loading hooks when available
+  }
+
+  loadingStop() {
+    // Mapped to CrazyGames/Poki loading hooks when available
+  }
+
   gameplayStart() {
     // Hook available for analytics if desired
   }
@@ -23,6 +31,14 @@ export class WebAdapter {
 
   happyTime() {
     // Celebration hook (mapped to SDK happytime on CrazyGames/Poki)
+  }
+
+  /**
+   * Subscribe to external portal mute toggle (e.g. CrazyGames settings.muteAudio).
+   * @param {(muted: boolean) => void} _cb
+   */
+  onAudioMuteChange(_cb) {
+    return () => {};
   }
 
   /**

@@ -16,7 +16,7 @@ export class InputController {
    * @param {import('../core/GameEngine.js').GameEngine} engine
    * @param {import('./CanvasRenderer.js').CanvasRenderer} renderer
    * @param {import('./SoundSynth.js').SoundSynth} sound
-   * @param {{ onAudioToggle?: () => void }} [hooks]
+   * @param {{ onAudioToggle?: () => void, onEscapeModal?: () => void }} [hooks]
    */
   constructor(canvas, engine, renderer, sound, hooks = {}) {
     this.canvas = canvas;
@@ -66,14 +66,40 @@ export class InputController {
   }
 
   /**
+   * Exact cell hit-test, with optional magnetic gutter snapping when dragging a dessert.
+   * Prefers a nearby merge-compatible neighbor if dropped right on a cell border!
    * @param {{ x: number, y: number }} pt
+   * @param {{ snapTier?: number, excludeCell?: number }} [snapOpts]
    */
-  _hitCell(pt) {
+  _hitCell(pt, snapOpts) {
     const cells = this.renderer.layout.cellRects;
     for (let i = 0; i < cells.length; i++) {
       if (this._inRect(pt, cells[i])) return i;
     }
-    return -1;
+    if (!snapOpts) return -1;
+
+    // Smart magnetic drop assist within 16px of cell edges (great for touch screens!)
+    const maxSnapDist = Math.max(16, this.renderer.layout.cellSize * 0.62);
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < cells.length; i++) {
+      if (i === snapOpts.excludeCell) continue;
+      const c = cells[i];
+      const cx = c.x + c.w / 2;
+      const cy = c.y + c.h / 2;
+      const dist = Math.hypot(pt.x - cx, pt.y - cy);
+      if (dist > maxSnapDist) continue;
+      const it = this.engine.state.board[i];
+      const isMergeMatch = Boolean(
+        snapOpts.snapTier && it && !it.isGift && it.tier === snapOpts.snapTier && it.tier < 12
+      );
+      const score = isMergeMatch ? dist * 0.72 : dist;
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
   }
 
   /**
@@ -162,11 +188,13 @@ export class InputController {
       } catch {
         // ignore synthetic events
       }
+      const liftY = e.pointerType === 'touch' ? -26 : 0;
       this.renderer.dragState = {
         cellIdx,
         tier: item.tier,
         x: pt.x,
-        y: pt.y,
+        y: pt.y + liftY,
+        liftY,
         hoverCell: cellIdx,
         hoverOrderId: null,
         hoverSell: false,
@@ -189,11 +217,16 @@ export class InputController {
     }
 
     if (e.pointerId !== this._activePointerId || !this.renderer.dragState) return;
-    this.renderer.dragState.x = pt.x;
-    this.renderer.dragState.y = pt.y;
-    this.renderer.dragState.hoverCell = this._hitCell(pt);
-    this.renderer.dragState.hoverOrderId = this._hitOrder(pt);
-    this.renderer.dragState.hoverSell = this._inRect(pt, this.renderer.layout.sellRect);
+    const visualPt = { x: pt.x, y: pt.y + (this.renderer.dragState.liftY || 0) };
+    this.renderer.dragState.x = visualPt.x;
+    this.renderer.dragState.y = visualPt.y;
+    this.renderer.dragState.hoverCell = this._hitCell(visualPt, {
+      snapTier: this.renderer.dragState.tier,
+      excludeCell: this.renderer.dragState.cellIdx,
+    });
+    this.renderer.dragState.hoverOrderId = this._hitOrder(visualPt) || this._hitOrder(pt);
+    this.renderer.dragState.hoverSell =
+      this._inRect(pt, this.renderer.layout.sellRect) || this._inRect(visualPt, this.renderer.layout.sellRect);
   }
 
   /**
@@ -208,10 +241,11 @@ export class InputController {
     if (!drag) return;
 
     const pt = this._getPoint(e);
+    const visualPt = { x: pt.x, y: pt.y + (drag.liftY || 0) };
     const movedDist = Math.hypot(pt.x - this._downX, pt.y - this._downY);
 
     // 1. Drop onto Recycle/Sell Bin
-    if (this._inRect(pt, this.renderer.layout.sellRect)) {
+    if (this._inRect(pt, this.renderer.layout.sellRect) || this._inRect(visualPt, this.renderer.layout.sellRect)) {
       const res = this.engine.sellItem(drag.cellIdx);
       if (res.sold) this.sound.playSell();
       else this.sound.playError();
@@ -220,7 +254,7 @@ export class InputController {
     }
 
     // 2. Drop onto Cat Customer order
-    const orderId = this._hitOrder(pt);
+    const orderId = this._hitOrder(visualPt) || this._hitOrder(pt);
     if (orderId) {
       const res = this.engine.deliverOrder(drag.cellIdx, orderId);
       if (!res.success) this.sound.playError();
@@ -228,8 +262,11 @@ export class InputController {
       return;
     }
 
-    // 3. Drop onto another board cell
-    const targetCell = this._hitCell(pt);
+    // 3. Drop onto another board cell (with touch-friendly magnetic snap)
+    const exactCell = this._hitCell(pt);
+    const targetCell = movedDist < 12
+      ? exactCell
+      : this._hitCell(visualPt, { snapTier: drag.tier, excludeCell: drag.cellIdx });
     if (targetCell >= 0 && targetCell !== drag.cellIdx) {
       this.engine.tryMoveOrMerge(drag.cellIdx, targetCell);
       this._lastTapCell = -1;
@@ -237,7 +274,7 @@ export class InputController {
     }
 
     // 4. Quick Double-Tap / Double-Click Merge on same cell
-    if (movedDist < 12 && targetCell === drag.cellIdx) {
+    if (movedDist < 12 && exactCell === drag.cellIdx) {
       const now = performance.now();
       if (this._lastTapCell === drag.cellIdx && now - this._lastTapTime <= 340) {
         this._lastTapCell = -1;
@@ -258,6 +295,10 @@ export class InputController {
    * @param {KeyboardEvent} e
    */
   _handleKeyDown(e) {
+    if (e.code === 'Escape') {
+      this.hooks.onEscapeModal?.();
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = /** @type {HTMLElement | null} */ (document.activeElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;

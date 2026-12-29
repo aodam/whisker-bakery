@@ -15,6 +15,8 @@ class GameHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         '.mjs': 'application/javascript; charset=utf-8',
         '.css': 'text/css; charset=utf-8',
         '.html': 'text/html; charset=utf-8',
+        '.svg': 'image/svg+xml',
+        '.webmanifest': 'application/manifest+json; charset=utf-8',
     }
 
     def end_headers(self):

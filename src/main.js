@@ -13,6 +13,7 @@ import { UIOverlay } from './view/UIOverlay.js';
 
 async function bootstrap() {
   const adapter = createPlatformAdapter();
+  adapter.loadingStart?.();
   await adapter.init();
 
   const engine = new GameEngine();
@@ -33,7 +34,26 @@ async function bootstrap() {
       saveManager.saveNow();
       ui.updateHUD();
     },
+    onEscapeModal: () => {
+      ui.closeTopModal();
+    },
   });
+
+  // Sync portal-level mute settings (e.g. CrazyGames mute button)
+  adapter.onAudioMuteChange?.((portalMuted) => {
+    sound.setMuted(portalMuted || engine.state.muted);
+    sound.setBgmMuted(portalMuted || engine.state.bgmMuted);
+  });
+
+  // Register lightweight PWA Service Worker only at top-level (never inside game portal iframes)
+  if (
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    window.self === window.top &&
+    (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+  ) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 
   const syncSize = () => {
     const rect = stageWrap.getBoundingClientRect();
@@ -61,7 +81,8 @@ async function bootstrap() {
         ui.showOfflineModal(offline);
       } else {
         engine.state.lastSavedAt = Date.now();
-        adapter.gameplayStart();
+        adapter.loadingStop?.();
+  adapter.gameplayStart();
       }
     }
   });
@@ -75,6 +96,7 @@ async function bootstrap() {
     }
   }
 
+  adapter.loadingStop?.();
   adapter.gameplayStart();
 
   /** @type {any} */ (window).__WHISKER_BAKERY__ = { engine, renderer, ui, adapter, saveManager, sound };

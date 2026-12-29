@@ -1,0 +1,19 @@
+{
+  "name": "Whisker Bakery: Merge & Idle",
+  "short_name": "Whisker Bakery",
+  "description": "Cozy merge puzzle & idle cat bakery! Bake desserts, serve adorable cats, unlock Star Talents, and open themed bakery branches.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fff6ea",
+  "theme_color": "#fff6ea",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

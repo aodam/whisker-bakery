@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#fff6ea" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>Whisker Bakery — Merge &amp; Idle</title>
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -163,6 +168,11 @@
       <!-- Tab 5: Career Stats -->
       <div id="panel-stats" class="tab-panel hidden">
         <div id="stats-grid" class="stats-grid"></div>
+        <div class="share-card-box">
+          <button id="btn-share-card" class="action-btn primary share-card-btn" type="button">📸 Save Bakery Card (PNG)</button>
+          <div id="share-card-status" class="data-status"></div>
+          <img id="share-card-preview" class="share-card-preview hidden" alt="Bakery Achievement Card" />
+        </div>
         <div class="shortcuts-box">
           <div id="stats-shortcuts-title" class="shortcuts-title">Keyboard Shortcuts (PC)</div>
           <div id="stats-shortcuts-desc" class="shortcuts-desc"></div>

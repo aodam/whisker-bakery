@@ -78,7 +78,7 @@ export class CanvasRenderer {
     /** @type {{ x: number, y: number, text: string, color: string, life: number, maxLife: number, scale: number }[]} */
     this.floaters = [];
 
-    /** @type {{ cellIdx: number, tier: number, x: number, y: number, hoverCell: number, hoverOrderId: string | null, hoverSell: boolean } | null} */
+    /** @type {{ cellIdx: number, tier: number, x: number, y: number, liftY?: number, hoverCell: number, hoverOrderId: string | null, hoverSell: boolean } | null} */
     this.dragState = null;
 
     this._bindEngineEvents();

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF9F0"/>
+      <stop offset="100%" stop-color="#FDE2C4"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <path d="M0 44h256v12a20 20 0 0 1-40 0 20 20 0 0 1-40 0 20 20 0 0 1-40 0 20 20 0 0 1-40 0 20 20 0 0 1-40 0 20 20 0 0 1-40 0V44z" fill="#FF8FA3"/>
+  <rect width="256" height="44" rx="22" fill="#FF8FA3"/>
+  <!-- Ears -->
+  <polygon points="62,118 76,62 112,92" fill="#E76F51" stroke="#4A2C1D" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="194,118 180,62 144,92" fill="#E76F51" stroke="#4A2C1D" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="74,110 82,78 103,96" fill="#FFB3C1"/>
+  <polygon points="182,110 174,78 153,96" fill="#FFB3C1"/>
+  <!-- Cat Head -->
+  <ellipse cx="128" cy="142" rx="72" ry="60" fill="#F4A261" stroke="#4A2C1D" stroke-width="8"/>
+  <ellipse cx="128" cy="100" rx="18" ry="11" fill="#D67B34"/>
+  <!-- Happy Eyes -->
+  <path d="M88 138 Q100 124 112 138" fill="none" stroke="#4A2C1D" stroke-width="8" stroke-linecap="round"/>
+  <path d="M144 138 Q156 124 168 138" fill="none" stroke="#4A2C1D" stroke-width="8" stroke-linecap="round"/>
+  <!-- Blush -->
+  <ellipse cx="82" cy="156" rx="12" ry="7" fill="#FF8FA3" opacity="0.65"/>
+  <ellipse cx="174" cy="156" rx="12" ry="7" fill="#FF8FA3" opacity="0.65"/>
+  <!-- Nose & Mouth -->
+  <polygon points="121,148 135,148 128,156" fill="#FF5C8A"/>
+  <path d="M114 162 Q121 171 128 161 Q135 171 142 162" fill="none" stroke="#4A2C1D" stroke-width="6" stroke-linecap="round"/>
+  <!-- Collar & Bell -->
+  <rect x="86" y="192" width="84" height="18" rx="9" fill="#4ECDC4" stroke="#4A2C1D" stroke-width="7"/>
+  <circle cx="128" cy="208" r="13" fill="#FFD166" stroke="#4A2C1D" stroke-width="7"/>
+  <!-- Golden Sparkle -->
+  <polygon points="210,74 215,86 228,88 218,96 221,109 210,102 199,109 202,96 192,88 205,86" fill="#FFD700" stroke="#4A2C1D" stroke-width="4" stroke-linejoin="round"/>
+</svg>

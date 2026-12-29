@@ -6,7 +6,13 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 DIST_DIR = os.path.join(ROOT, 'dist')
 ZIP_PATH = os.path.join(DIST_DIR, 'whisker-bakery-itch.zip')
 
-INCLUDE_FILES = ['index.html', 'styles.css']
+INCLUDE_FILES = [
+    'index.html',
+    'styles.css',
+    'manifest.webmanifest',
+    'sw.js',
+    'assets/icon.svg',
+]
 INCLUDE_DIRS = ['src']
 
 
