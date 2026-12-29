@@ -166,15 +166,28 @@ export class UIOverlay {
     this.btnPrestigeCancel = /** @type {HTMLButtonElement} */ (byId('btn-prestige-cancel'));
     this.btnPrestigeConfirm = /** @type {HTMLButtonElement} */ (byId('btn-prestige-confirm'));
 
-    // Save Export/Import & Settings modal
+    // Save Export/Import & Settings modal (+ Audio Volume Mixer)
     this.modalData = byId('modal-data');
     this.dataTitle = byId('data-title');
     this.btnDataClose = /** @type {HTMLButtonElement} */ (byId('btn-data-close'));
+    this.elAudioMixerTitle = byId('audio-mixer-title');
+    this.elSfxVolLabel = byId('sfx-vol-label');
+    this.elBgmVolLabel = byId('bgm-vol-label');
+    this.inputSfxVol = /** @type {HTMLInputElement} */ (document.getElementById('input-sfx-vol'));
+    this.inputBgmVol = /** @type {HTMLInputElement} */ (document.getElementById('input-bgm-vol'));
+    this.elSfxVolVal = byId('sfx-vol-val');
+    this.elBgmVolVal = byId('bgm-vol-val');
     this.btnExportSave = /** @type {HTMLButtonElement} */ (byId('btn-export-save'));
     this.inputImportSave = /** @type {HTMLTextAreaElement} */ (document.getElementById('input-import-save'));
     this.btnImportSave = /** @type {HTMLButtonElement} */ (byId('btn-import-save'));
     this.elDataStatus = byId('data-status');
     this.btnOpenReset = /** @type {HTMLButtonElement} */ (byId('btn-open-reset'));
+
+    // Live Income Multiplier Breakdown modal
+    this.modalBreakdown = byId('modal-breakdown');
+    this.elBreakdownTitle = byId('breakdown-title');
+    this.btnBreakdownClose = /** @type {HTMLButtonElement} */ (byId('btn-breakdown-close'));
+    this.elBreakdownRows = byId('breakdown-rows');
 
     // Offline modal
     this.modalOffline = byId('modal-offline');
@@ -433,10 +446,42 @@ export class UIOverlay {
       }
     });
 
-    // Save Export / Import & Settings modal
+    // Save Export / Import & Settings modal (+ Audio Volume Mixer sliders)
+    const syncMixerUI = () => {
+      const sfxPct = Math.round(this.engine.state.sfxVolume * 100);
+      const bgmPct = Math.round(this.engine.state.bgmVolume * 100);
+      this.inputSfxVol.value = String(sfxPct);
+      this.inputBgmVol.value = String(bgmPct);
+      this.elSfxVolVal.textContent = `${sfxPct}%`;
+      this.elBgmVolVal.textContent = `${bgmPct}%`;
+    };
+    this.inputSfxVol.addEventListener('input', () => {
+      const v = Number(this.inputSfxVol.value) / 100;
+      this.engine.setSfxVolume(v);
+      this.sound.setSfxVolume(v);
+      this.elSfxVolVal.textContent = `${Math.round(v * 100)}%`;
+      this.saveManager.markDirty();
+    });
+    this.inputSfxVol.addEventListener('change', () => {
+      this.sound.unlock();
+      this.sound.playOvenTap();
+      this.saveManager.saveNow();
+    });
+    this.inputBgmVol.addEventListener('input', () => {
+      const v = Number(this.inputBgmVol.value) / 100;
+      this.engine.setBgmVolume(v);
+      this.sound.setBgmVolume(v);
+      this.elBgmVolVal.textContent = `${Math.round(v * 100)}%`;
+      this.saveManager.markDirty();
+    });
+    this.inputBgmVol.addEventListener('change', () => {
+      this.saveManager.saveNow();
+    });
+
     const openDataModal = () => {
       this.sound.unlock();
       closeDrawer();
+      syncMixerUI();
       this.elDataStatus.textContent = '';
       this.elDataStatus.className = 'data-status';
       this.inputImportSave.value = '';
@@ -445,6 +490,14 @@ export class UIOverlay {
     this.btnData.addEventListener('click', openDataModal);
     this.btnMobileData.addEventListener('click', openDataModal);
     this.btnDataClose.addEventListener('click', () => this.closeModal(this.modalData));
+
+    // Click live G/s badge to inspect Income Multiplier Breakdown!
+    this.elRate.addEventListener('click', () => {
+      this.sound.unlock();
+      this._renderBreakdownModal();
+      this.openModal(this.modalBreakdown);
+    });
+    this.btnBreakdownClose.addEventListener('click', () => this.closeModal(this.modalBreakdown));
 
     this.btnExportSave.addEventListener('click', async () => {
       const code = this.engine.exportSaveCode();
@@ -508,7 +561,7 @@ export class UIOverlay {
       this.updateHUD();
     });
 
-    for (const modal of [this.modalRecipes, this.modalReset, this.modalPrestige, this.modalData]) {
+    for (const modal of [this.modalRecipes, this.modalReset, this.modalPrestige, this.modalData, this.modalBreakdown]) {
       modal.addEventListener('click', (e) => {
         if (e.target === modal) this.closeModal(modal);
       });
@@ -595,7 +648,7 @@ export class UIOverlay {
    * Close any currently open non-blocking modal (wired to Escape shortcut).
    */
   closeTopModal() {
-    for (const modal of [this.modalReset, this.modalData, this.modalPrestige, this.modalRecipes]) {
+    for (const modal of [this.modalReset, this.modalBreakdown, this.modalData, this.modalPrestige, this.modalRecipes]) {
       if (!modal.classList.contains('hidden')) {
         this.closeModal(modal);
         return;
@@ -1076,6 +1129,32 @@ export class UIOverlay {
     }, 3000);
   }
 
+  _renderBreakdownModal() {
+    const loc = this.engine.state.locale;
+    const b = this.engine.getIncomeBreakdown();
+    this.elBreakdownTitle.textContent = `📈 ${t(loc, 'breakdownTitle')}`;
+    this.btnBreakdownClose.textContent = t(loc, 'close');
+
+    const rows = [
+      { label: t(loc, 'breakdownBase'),    val: `+${formatCoins(b.baseTrayIncome, 'floor')}${t(loc, 'perSec')}`, cls: '' },
+      { label: t(loc, 'breakdownRecipe'),  val: `×${b.goldenRecipeMult.toFixed(2)}`, cls: b.goldenRecipeMult > 1 ? 'active-buff' : '' },
+      { label: t(loc, 'breakdownStars'),   val: `×${b.starMult.toFixed(2)} (★${this.engine.state.prestigeStars})`, cls: b.starMult > 1 ? 'active-buff' : '' },
+      { label: t(loc, 'breakdownCatBond'), val: `×${b.catBondMult.toFixed(2)}`, cls: b.catBondMult > 1 ? 'active-buff' : '' },
+      { label: t(loc, 'breakdownBadges'),  val: `×${b.badgeMult.toFixed(2)} (${this.engine.state.achievements.length})`, cls: b.badgeMult > 1 ? 'active-buff' : '' },
+      { label: t(loc, 'breakdownFever'),   val: `×${b.feverMult}`, cls: b.feverMult > 1 ? 'active-buff' : '' },
+      { label: t(loc, 'breakdownBoost'),   val: `×${b.boostMult}`, cls: b.boostMult > 1 ? 'active-buff' : '' },
+      { label: `${t(loc, 'breakdownTotal')} (×${b.totalMult.toFixed(2)})`, val: `+${formatCoins(b.liveIncomePerSec, 'floor')}${t(loc, 'perSec')}`, cls: 'total' },
+    ];
+
+    this.elBreakdownRows.innerHTML = '';
+    for (const r of rows) {
+      const div = document.createElement('div');
+      div.className = `breakdown-row ${r.cls}`;
+      div.innerHTML = `<span>${r.label}</span><strong>${r.val}</strong>`;
+      this.elBreakdownRows.appendChild(div);
+    }
+  }
+
   refreshTexts() {
     const loc = this.engine.state.locale;
     document.title = `${t(loc, 'gameTitle')} — ${t(loc, 'subtitle')}`;
@@ -1086,6 +1165,10 @@ export class UIOverlay {
     this.btnData.textContent = `⚙ ${t(loc, 'dataTitle')}`;
 
     this.dataTitle.textContent = `⚙ ${t(loc, 'dataTitle')}`;
+    this.elAudioMixerTitle.textContent = `🎚️ ${t(loc, 'audioMixerTitle')}`;
+    this.elSfxVolLabel.textContent = t(loc, 'sfxVolLabel');
+    this.elBgmVolLabel.textContent = t(loc, 'bgmVolLabel');
+    this.elRate.title = t(loc, 'rateTooltip');
     this.btnDataClose.textContent = t(loc, 'close');
     this.btnExportSave.textContent = `📋 ${t(loc, 'exportSave')}`;
     this.btnImportSave.textContent = `📥 ${t(loc, 'importSave')}`;

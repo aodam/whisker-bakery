@@ -23,6 +23,8 @@ async function bootstrap() {
   const sound = new SoundSynth();
   sound.setMuted(engine.state.muted);
   sound.setBgmMuted(engine.state.bgmMuted);
+  sound.setSfxVolume(engine.state.sfxVolume);
+  sound.setBgmVolume(engine.state.bgmVolume);
   sound.setMusicMood(engine.state.activeThemeIndex, engine.state.feverRemainingSec > 0);
 
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game-canvas'));

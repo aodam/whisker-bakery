@@ -10,7 +10,7 @@
 
 import { BOARD_COLS, CAT_QUIPS, MAX_BOARD_SIZE, getDessert, getSellValue, getSpawnTier } from '../core/config.js';
 import { formatCoins, t } from '../core/i18n.js';
-import { drawCatCustomer, drawDessert, drawGiftBox, drawHeart, drawLuckyBalloon, drawStar, roundRectPath } from './ProceduralArt.js';
+import { drawCatCustomer, drawChefHelperCat, drawDessert, drawGiftBox, drawHeart, drawLuckyBalloon, drawStar, roundRectPath } from './ProceduralArt.js';
 
 /**
  * @typedef {{ x: number, y: number, w: number, h: number }} Rect
@@ -80,6 +80,8 @@ export class CanvasRenderer {
     this.floaters = [];
     /** @type {{ x: number, y: number, text: string, accent: string, life: number, maxLife: number }[]} */
     this.quipBubbles = [];
+    /** @type {{ targetX: number, targetY: number, t: number, dur: number } | null} */
+    this._helperDash = null;
     /** @type {{ x: number, y: number, r: number, vx: number, vy: number, phase: number, rot: number }[]} */
     this._ambientMotes = Array.from({ length: 18 }, (_, i) => ({
       x: ((i * 73) % 100) / 100,
@@ -288,6 +290,18 @@ export class CanvasRenderer {
       this.spawnRing(cx, cy, cell.w * 1.25, '#FF5C8A', 0.42);
       this.spawnParticles(cx, cy, '#FFD700', 14, 'star');
       this.triggerShake(2.4, 0.16);
+    });
+
+    this.engine.on('autoMerge', ({ toIdx }) => {
+      const cell = this.layout.cellRects[toIdx];
+      if (cell) {
+        this._helperDash = {
+          targetX: cell.x + cell.w / 2,
+          targetY: cell.y + cell.h / 2 - 14,
+          t: 0,
+          dur: 0.48,
+        };
+      }
     });
 
     this.engine.on('orderArrived', ({ order }) => {
@@ -749,6 +763,13 @@ export class CanvasRenderer {
       }
     }
 
+    if (this._helperDash) {
+      this._helperDash.t += dtSec;
+      if (this._helperDash.t >= this._helperDash.dur) {
+        this._helperDash = null;
+      }
+    }
+
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -764,6 +785,7 @@ export class CanvasRenderer {
     this._drawEventBanner(ctx);
     this._drawCounterAndOrders(ctx);
     this._drawBoard(ctx);
+    this._drawChefHelper(ctx);
     this._drawComboMeter(ctx);
     this._drawHoverTooltip(ctx);
     this._drawFlyingMerges(ctx);
@@ -1239,6 +1261,40 @@ export class CanvasRenderer {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Render the living on-stage Chef Cat Helper once hired (patrolling, dashing to merge, or napping).
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawChefHelper(ctx) {
+    const info = this.engine.getAutoMergeProgress();
+    if (!info.active) return;
+
+    const br = this.layout.boardRect;
+    const r = Math.max(13, Math.min(20, this.layout.cellSize * 0.28));
+    const homeX = br.x + r + 8;
+    const homeY = Math.max(this.layout.counterRect.y + this.layout.counterRect.h + r * 0.6, br.y - 2);
+    const patrolOffset = info.paused ? 0 : Math.sin(this.time * 1.1) * Math.min(26, br.w * 0.08);
+    let x = homeX + patrolOffset;
+    let y = homeY;
+    let dashing = false;
+
+    if (this._helperDash) {
+      dashing = true;
+      const p = Math.min(1, this._helperDash.t / this._helperDash.dur);
+      // Smooth dash out to target cell (0..0.45) and hop back to perch (0.45..1.0)
+      const blend = p < 0.45 ? p / 0.45 : 1 - (p - 0.45) / 0.55;
+      const ease = 1 - Math.pow(1 - blend, 2);
+      x = x + (this._helperDash.targetX - x) * ease;
+      y = y + (this._helperDash.targetY - y) * ease - Math.sin(blend * Math.PI) * 14;
+    }
+
+    drawChefHelperCat(ctx, x, y, r, this.time, {
+      paused: info.paused,
+      progress: info.progress,
+      dashing,
+    });
   }
 
   /**

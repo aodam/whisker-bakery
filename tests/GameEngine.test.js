@@ -728,6 +728,28 @@ export function runAllTests() {
     assert(c2.claimed === true && c2.streak === 2, 'consecutive day incremented streak to 2');
   });
 
+  test('Income Breakdown math, Cat Helper patrol progress & independent SFX/BGM volumes persist cleanly', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    engine.state.prestigeStars = 2;
+    engine.state.upgrades.profitMult = 2;
+    engine.state.upgrades.autoMerge = 2;
+    engine.autoMergeTimer = 3.0;
+    const prog = engine.getAutoMergeProgress();
+    assert(prog.active === true && !prog.paused && prog.progress > 0 && prog.progress < 1, 'autoMerge patrol progress tracked');
+
+    const b = engine.getIncomeBreakdown();
+    const product = b.goldenRecipeMult * b.starMult * b.catBondMult * b.badgeMult * b.feverMult * b.boostMult;
+    assert(Math.abs(product - b.totalMult) < 1e-9, 'breakdown factors multiply to exact totalMult');
+    assert(Math.abs(b.baseTrayIncome * b.totalMult - b.liveIncomePerSec) < 1e-9, 'liveIncomePerSec matches breakdown');
+
+    engine.setSfxVolume(0.4);
+    engine.setBgmVolume(1.5); // clamped to 1
+    const raw = engine.serialize();
+    const engine2 = new GameEngine({ now: () => 11_000 });
+    assert(engine2.loadSerialized(raw) === true, 'v2.0 save reloads cleanly');
+    assert(engine2.state.sfxVolume === 0.4 && engine2.state.bgmVolume === 1, 'audio volumes persisted & clamped');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

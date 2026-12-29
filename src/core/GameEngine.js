@@ -121,6 +121,8 @@ import { detectDefaultLocale } from './i18n.js';
  *   lastSavedAt: number,
  *   muted: boolean,
  *   bgmMuted: boolean,
+ *   sfxVolume: number,
+ *   bgmVolume: number,
  *   locale: 'en' | 'zh'
  * }} GameState
  */
@@ -375,6 +377,8 @@ export class GameEngine {
       lastSavedAt: now,
       muted: false,
       bgmMuted: false,
+      sfxVolume: 0.85,
+      bgmVolume: 0.75,
       locale,
     };
   }
@@ -383,10 +387,12 @@ export class GameEngine {
    * Full hard reset while preserving user's locale & audio mute preferences.
    */
   reset() {
-    const { locale, muted, bgmMuted } = this.state;
+    const { locale, muted, bgmMuted, sfxVolume, bgmVolume } = this.state;
     this.state = this.createFreshState(locale);
     this.state.muted = muted;
     this.state.bgmMuted = bgmMuted;
+    this.state.sfxVolume = sfxVolume;
+    this.state.bgmVolume = bgmVolume;
     this.lockedCellIdx = -1;
     this.ovenTimer = 0;
     this.autoMergeTimer = 0;
@@ -559,6 +565,53 @@ export class GameEngine {
   getOvenProgress() {
     const interval = this.getOvenInterval();
     return Math.max(0, Math.min(1, this.ovenTimer / interval));
+  }
+
+  /**
+   * Cat Helper patrol & charge progress for the on-stage animated Chef Cat (v2.0).
+   */
+  getAutoMergeProgress() {
+    const level = this.state.upgrades.autoMerge;
+    if (level <= 0) return { active: false, paused: false, progress: 0 };
+    const interval = getAutoMergeIntervalSec(level);
+    const progress = Number.isFinite(interval) && interval > 0
+      ? Math.max(0, Math.min(1, this.autoMergeTimer / interval))
+      : 0;
+    return {
+      active: true,
+      paused: Boolean(this.state.autoMergePaused),
+      progress,
+    };
+  }
+
+  /**
+   * Detailed transparent income multiplier ledger for the live HUD breakdown modal (v2.0).
+   */
+  getIncomeBreakdown() {
+    let baseTrayIncome = 0;
+    for (const item of this.state.board) {
+      if (item && !item.isGift) {
+        baseTrayIncome += getDessert(item.tier).incomePerSec;
+      }
+    }
+    const goldenRecipeMult = getProfitMultiplier(this.state.upgrades.profitMult);
+    const starMult = this.getStarMultiplier();
+    const catBondMult = 1 + this.getCatPerkBonuses().globalProfit;
+    const badgeMult = this.getAchievementMultiplier();
+    const feverMult = this.state.feverRemainingSec > 0 ? FEVER_MULTIPLIER : 1;
+    const boostMult = this.state.boostRemainingSec > 0 ? BOOST_MULTIPLIER : 1;
+    const totalMult = this.getTotalMultiplier();
+    return {
+      baseTrayIncome,
+      goldenRecipeMult,
+      starMult,
+      catBondMult,
+      badgeMult,
+      feverMult,
+      boostMult,
+      totalMult,
+      liveIncomePerSec: baseTrayIncome * totalMult,
+    };
   }
 
   /**
@@ -1992,6 +2045,24 @@ export class GameEngine {
   }
 
   /**
+   * @param {number} volume 0..1
+   */
+  setSfxVolume(volume) {
+    if (!Number.isFinite(volume)) return;
+    this.state.sfxVolume = Math.max(0, Math.min(1, +volume.toFixed(2)));
+    this.emit('stateChanged', this.state);
+  }
+
+  /**
+   * @param {number} volume 0..1
+   */
+  setBgmVolume(volume) {
+    if (!Number.isFinite(volume)) return;
+    this.state.bgmVolume = Math.max(0, Math.min(1, +volume.toFixed(2)));
+    this.emit('stateChanged', this.state);
+  }
+
+  /**
    * Serialize current state to JSON string.
    * @param {number} [nowMs]
    */
@@ -2256,6 +2327,12 @@ export class GameEngine {
         lastSavedAt: typeof parsed.lastSavedAt === 'number' ? parsed.lastSavedAt : this._now(),
         muted: Boolean(parsed.muted),
         bgmMuted: Boolean(parsed.bgmMuted),
+        sfxVolume: typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+          ? Math.max(0, Math.min(1, parsed.sfxVolume))
+          : 0.85,
+        bgmVolume: typeof parsed.bgmVolume === 'number' && Number.isFinite(parsed.bgmVolume)
+          ? Math.max(0, Math.min(1, parsed.bgmVolume))
+          : 0.75,
         locale: fresh.locale,
       };
       this._checkAchievements(true);

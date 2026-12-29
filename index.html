@@ -24,7 +24,7 @@
         <div class="coin-pill">
           <span class="coin-badge" aria-hidden="true">G</span>
           <span id="ui-coins" class="coin-value">15</span>
-          <span id="ui-rate" class="coin-rate">+2/s</span>
+          <button id="ui-rate" class="coin-rate" type="button" title="Inspect multipliers">+2/s</button>
         </div>
         <div class="fever-bar-wrap">
           <div id="ui-fever-fill" class="fever-bar-fill"></div>
@@ -246,6 +246,19 @@
         <button id="btn-data-close" class="pill-btn compact" type="button">Close</button>
       </div>
       <div class="data-controls">
+        <div class="mixer-box">
+          <div id="audio-mixer-title" class="mixer-title">🎚️ Audio Volume Mixer</div>
+          <label class="mixer-row">
+            <span id="sfx-vol-label">SFX Volume</span>
+            <input id="input-sfx-vol" type="range" min="0" max="100" step="5" value="85" />
+            <span id="sfx-vol-val" class="mixer-pct">85%</span>
+          </label>
+          <label class="mixer-row">
+            <span id="bgm-vol-label">Music Volume</span>
+            <input id="input-bgm-vol" type="range" min="0" max="100" step="5" value="75" />
+            <span id="bgm-vol-val" class="mixer-pct">75%</span>
+          </label>
+        </div>
         <button id="btn-export-save" class="action-btn secondary" type="button">📋 Copy Save Code</button>
         <textarea id="input-import-save" class="save-textarea" rows="3" placeholder="Paste WB2:... save code here"></textarea>
         <button id="btn-import-save" class="action-btn primary" type="button">📥 Import Save Code</button>
@@ -267,6 +280,17 @@
         <button id="btn-offline-collect" class="action-btn secondary" type="button">Collect</button>
         <button id="btn-offline-double" class="action-btn primary" type="button">2× Collect</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Live Income Multiplier Breakdown Modal -->
+  <div id="modal-breakdown" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="breakdown-title">📈 Live Income Breakdown</h3>
+        <button id="btn-breakdown-close" class="pill-btn compact" type="button">Close</button>
+      </div>
+      <div id="breakdown-rows" class="breakdown-rows"></div>
     </div>
   </div>
 

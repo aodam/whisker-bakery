@@ -882,3 +882,129 @@ export function drawLuckyBalloon(ctx, cx, cy, r, time) {
 
   ctx.restore();
 }
+
+/**
+ * Draw the on-stage animated Chef Cat Helper wearing a mini chef hat!
+ * - Patrolling: smiling eyes + little radial auto-merge charge ring
+ * - Paused: curled cozy nap with floating "Zzz"
+ * - Dashing/Merging: starry ecstatic expression
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} r
+ * @param {number} time
+ * @param {{ paused: boolean, progress: number, dashing: boolean }} state
+ */
+export function drawChefHelperCat(ctx, cx, cy, r, time, state) {
+  const { paused, progress, dashing } = state;
+  const bounce = paused ? Math.sin(time * 2) * r * 0.03 : Math.abs(Math.sin(time * (dashing ? 14 : 6))) * -r * 0.12;
+  const outline = '#4A2C1D';
+
+  ctx.save();
+  ctx.translate(cx, cy + bounce);
+
+  // Subtle charge progress ring around helper cat when active
+  if (!paused && progress > 0.02) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.05, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+    ctx.strokeStyle = dashing ? '#FFB703' : '#52B788';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  // Soft cream backdrop plate
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.92)';
+  ctx.strokeStyle = paused ? '#C9A986' : '#5C3D2E';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Mini ears
+  ctx.fillStyle = '#F4A261';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = Math.max(1.4, r * 0.075);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.56, -r * 0.14);
+  ctx.lineTo(-r * 0.48, -r * 0.62);
+  ctx.lineTo(-r * 0.14, -r * 0.36);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(r * 0.56, -r * 0.14);
+  ctx.lineTo(r * 0.48, -r * 0.62);
+  ctx.lineTo(r * 0.14, -r * 0.36);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cute round head
+  ctx.fillStyle = '#FFF7EB';
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.08, r * 0.62, r * 0.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Puffy white Chef Toque Hat!
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(-r * 0.2, -r * 0.58, r * 0.2, 0, Math.PI * 2);
+  ctx.arc(r * 0.2, -r * 0.58, r * 0.2, 0, Math.PI * 2);
+  ctx.arc(0, -r * 0.68, r * 0.24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  roundRectPath(ctx, -r * 0.32, -r * 0.52, r * 0.64, r * 0.2, r * 0.06);
+  ctx.fill();
+  ctx.stroke();
+
+  // Eyes (sleepy curves if paused, happy arcs if dashing, bright dots otherwise)
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = Math.max(1.5, r * 0.08);
+  if (paused) {
+    ctx.beginPath();
+    ctx.arc(-r * 0.22, r * 0.08, r * 0.11, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(r * 0.22, r * 0.08, r * 0.11, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+    // Floating Zzz bubble
+    const zp = (time * 0.8) % 1;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(zp * Math.PI);
+    ctx.fillStyle = '#7B6CF6';
+    ctx.font = `900 ${Math.round(r * 0.45)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('z', r * 0.72, -r * 0.3 - zp * r * 0.6);
+    ctx.restore();
+  } else if (dashing) {
+    ctx.beginPath();
+    ctx.arc(-r * 0.22, r * 0.08, r * 0.1, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(r * 0.22, r * 0.08, r * 0.1, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#2B1B12';
+    ctx.beginPath();
+    ctx.arc(-r * 0.22, r * 0.06, r * 0.09, 0, Math.PI * 2);
+    ctx.arc(r * 0.22, r * 0.06, r * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pink blush & nose
+  ctx.fillStyle = 'rgba(255, 130, 155, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.36, r * 0.2, r * 0.09, r * 0.055, 0, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.36, r * 0.2, r * 0.09, r * 0.055, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FF758F';
+  ctx.beginPath();
+  ctx.arc(0, r * 0.16, r * 0.055, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}

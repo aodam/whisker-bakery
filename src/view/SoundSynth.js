@@ -149,6 +149,8 @@ export class SoundSynth {
 
     this.muted = false;
     this.bgmMuted = false;
+    this.sfxVolume = 0.85;
+    this.bgmVolume = 0.75;
     this._hidden = false;
     this._themeIndex = 0;
     this._isFever = false;
@@ -195,7 +197,7 @@ export class SoundSynth {
         this._bgmFilter.Q.value = 0.7;
 
         this._bgmBus = this._ctx.createGain();
-        this._bgmBus.gain.value = this.bgmMuted ? 0.0001 : 1.0;
+        this._bgmBus.gain.value = this.bgmMuted ? 0.0001 : Math.max(0.0001, this.bgmVolume);
 
         this._bgmBus.connect(this._bgmFilter);
         this._bgmFilter.connect(this._ctx.destination);
@@ -357,9 +359,10 @@ export class SoundSynth {
     this.bgmMuted = bgmMuted;
     if (this._ctx && this._bgmBus) {
       const now = this._ctx.currentTime;
+      const target = bgmMuted ? 0.0001 : Math.max(0.0001, this.bgmVolume);
       this._bgmBus.gain.cancelScheduledValues(now);
       this._bgmBus.gain.setValueAtTime(Math.max(0.0001, this._bgmBus.gain.value), now);
-      this._bgmBus.gain.linearRampToValueAtTime(bgmMuted ? 0.0001 : 1.0, now + 0.08);
+      this._bgmBus.gain.linearRampToValueAtTime(target, now + 0.08);
     }
     if (!bgmMuted) {
       this.unlock();
@@ -374,6 +377,26 @@ export class SoundSynth {
   }
 
   /**
+   * @param {number} volume 0..1
+   */
+  setSfxVolume(volume) {
+    this.sfxVolume = Math.max(0, Math.min(1, volume));
+  }
+
+  /**
+   * Smoothly scale live BGM bus volume (0..1).
+   * @param {number} volume 0..1
+   */
+  setBgmVolume(volume) {
+    this.bgmVolume = Math.max(0, Math.min(1, volume));
+    if (this._ctx && this._bgmBus && !this.bgmMuted) {
+      const now = this._ctx.currentTime;
+      this._bgmBus.gain.cancelScheduledValues(now);
+      this._bgmBus.gain.setTargetAtTime(Math.max(0.0001, this.bgmVolume), now, 0.05);
+    }
+  }
+
+  /**
    * Low-level SFX tone routed directly to destination.
    * @param {number} freq
    * @param {number} duration
@@ -383,7 +406,8 @@ export class SoundSynth {
    * @param {number} [slideToFreq]
    */
   _rawTone(freq, duration, type = 'sine', volume = 0.1, delay = 0, slideToFreq) {
-    if (!this._ctx || this._hidden) return;
+    if (!this._ctx || this._hidden || this.sfxVolume <= 0.001) return;
+    const scaledVol = Math.max(0.0002, volume * this.sfxVolume);
     const now = this._ctx.currentTime + delay;
     const osc = this._ctx.createOscillator();
     const gain = this._ctx.createGain();
@@ -393,7 +417,7 @@ export class SoundSynth {
       osc.frequency.exponentialRampToValueAtTime(slideToFreq, now + duration);
     }
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+    gain.gain.linearRampToValueAtTime(scaledVol, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
