@@ -1,28 +1,31 @@
 // @ts-check
 /**
- * High-DPR responsive Canvas 2D renderer for Whisker Bakery.
+ * High-DPR responsive Canvas 2D renderer for Whisker Bakery (v1.1).
  * Renders:
- *  - Cozy bakery awning & counter with animated Cat Customers + speech bubbles
- *  - 4x4 pastry tray with spring animations, matching-tier halos & tutorial hand
- *  - Interactive Magic Oven bar with glowing progress & steam puffs
- *  - Particles & floating reward/combo text
+ *  - Dynamic Branch Theme palette (Strawberry / Matcha / Starlight / Honey)
+ *  - Animated Cat Customers + VIP timed cards + slide-in & happy heart bursts
+ *  - Dynamic 4x4 or 5x4 pastry tray, Mystery Gift Boxes & fly-to-merge glide anims
+ *  - Interactive bottom action bar: Magic Oven + Sort + Drag-to-Sell Recycle Bin
  */
 
-import { BOARD_COLS, BOARD_ROWS, BOARD_SIZE, getDessert, getSpawnTier } from '../core/config.js';
+import { BOARD_COLS, MAX_BOARD_SIZE, getDessert, getSellValue, getSpawnTier } from '../core/config.js';
 import { formatCoins, t } from '../core/i18n.js';
-import { drawCatCustomer, drawDessert, drawStar, roundRectPath } from './ProceduralArt.js';
+import { drawCatCustomer, drawDessert, drawGiftBox, drawHeart, drawStar, roundRectPath } from './ProceduralArt.js';
 
 /**
  * @typedef {{ x: number, y: number, w: number, h: number }} Rect
  * @typedef {{
  *   width: number,
  *   height: number,
+ *   rows: number,
  *   counterRect: Rect,
  *   orderRects: { orderId: string, rect: Rect, catX: number, catY: number }[],
  *   boardRect: Rect,
  *   cellRects: Rect[],
  *   cellSize: number,
- *   ovenRect: Rect
+ *   ovenRect: Rect,
+ *   sortRect: Rect,
+ *   sellRect: Rect
  * }} StageLayout
  */
 
@@ -48,17 +51,24 @@ export class CanvasRenderer {
 
     // Visual animation states
     /** @type {number[]} */
-    this.cellScale = new Array(BOARD_SIZE).fill(1);
+    this.cellScale = new Array(MAX_BOARD_SIZE).fill(1);
     this.ovenScale = 1;
     this.ovenShake = 0;
+    this.sortScale = 1;
+    this.sellScale = 1;
 
-    /** @type {{ x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number, color: string, kind: 'circle' | 'star' }[]} */
+    /** @type {Map<string, number>} orderId -> slide progress 0..1 */
+    this.orderSlide = new Map();
+
+    /** @type {{ fromX: number, fromY: number, toX: number, toY: number, tier: number, t: number, dur: number }[]} */
+    this.flyingAnims = [];
+
+    /** @type {{ x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number, color: string, kind: 'circle' | 'star' | 'heart' }[]} */
     this.particles = [];
     /** @type {{ x: number, y: number, text: string, color: string, life: number, maxLife: number, scale: number }[]} */
     this.floaters = [];
 
-    // Active drag state provided by InputController
-    /** @type {{ cellIdx: number, tier: number, x: number, y: number, hoverCell: number, hoverOrderId: string | null } | null} */
+    /** @type {{ cellIdx: number, tier: number, x: number, y: number, hoverCell: number, hoverOrderId: string | null, hoverSell: boolean } | null} */
     this.dragState = null;
 
     this._bindEngineEvents();
@@ -71,11 +81,39 @@ export class CanvasRenderer {
       if (cell) {
         this.spawnParticles(cell.x + cell.w / 2, cell.y + cell.h / 2, '#FFF1D0', 8, 'circle');
       }
-      this.ovenScale = 1.12;
+      this.ovenScale = 1.1;
+    });
+
+    this.engine.on('giftSpawned', ({ index }) => {
+      this.cellScale[index] = 0.2;
+      const cell = this.layout.cellRects[index];
+      if (cell) {
+        const cx = cell.x + cell.w / 2;
+        const cy = cell.y + cell.h / 2;
+        this.spawnParticles(cx, cy, '#FFD166', 14, 'star');
+        this.spawnFloater(cx, cy - 12, t(this.engine.state.locale, 'giftDrop'), '#FF5C8A', 1.05);
+      }
+    });
+
+    this.engine.on('giftOpened', ({ cellIdx, rewardType, tier, coins }) => {
+      this.cellScale[cellIdx] = 1.45;
+      const cell = this.layout.cellRects[cellIdx];
+      if (!cell) return;
+      const cx = cell.x + cell.w / 2;
+      const cy = cell.y + cell.h / 2;
+      this.spawnParticles(cx, cy, '#FFD700', 18, 'star');
+      this.spawnParticles(cx, cy, '#FF8FA3', 10, 'heart');
+      if (rewardType === 'coins') {
+        this.spawnFloater(cx, cy - 14, t(this.engine.state.locale, 'giftCoins', { v: formatCoins(coins) }), '#E09F1F', 1.25);
+      } else if (tier) {
+        const d = getDessert(tier);
+        const name = this.engine.state.locale === 'zh' ? d.zh : d.en;
+        this.spawnFloater(cx, cy - 14, `✨ Lv.${tier} ${name}`, '#FF5C8A', 1.12);
+      }
     });
 
     this.engine.on('ovenTap', () => {
-      this.ovenScale = 0.9;
+      this.ovenScale = 0.92;
       const o = this.layout.ovenRect;
       this.spawnParticles(o.x + o.w * 0.22, o.y + o.h * 0.2, '#FFFFFF', 4, 'circle');
     });
@@ -83,13 +121,29 @@ export class CanvasRenderer {
     this.engine.on('boardFull', () => {
       this.ovenShake = 0.32;
       const o = this.layout.ovenRect;
-      this.spawnFloater(
-        o.x + o.w / 2,
-        o.y - 8,
-        t(this.engine.state.locale, 'boardFull'),
-        '#E63946',
-        1.0
-      );
+      this.spawnFloater(o.x + o.w / 2, o.y - 10, t(this.engine.state.locale, 'boardFull'), '#E63946', 0.95);
+    });
+
+    this.engine.on('boardSorted', () => {
+      this.sortScale = 0.86;
+      const size = this.engine.getBoardSize();
+      for (let i = 0; i < size; i++) {
+        if (this.engine.state.board[i]) this.cellScale[i] = 1.16;
+      }
+    });
+
+    this.engine.on('boardExpanded', () => {
+      this.layout = this._computeLayout(this.width, this.height);
+      this.spawnParticles(this.width / 2, this.layout.boardRect.y + this.layout.boardRect.h, '#FFD700', 26, 'star');
+    });
+
+    this.engine.on('itemSold', ({ value }) => {
+      this.sellScale = 1.24;
+      const s = this.layout.sellRect;
+      const cx = s.x + s.w / 2;
+      const cy = s.y + s.h / 2;
+      this.spawnParticles(cx, cy, '#FFD166', 10, 'circle');
+      this.spawnFloater(cx, cy - 18, t(this.engine.state.locale, 'soldToast', { v: formatCoins(value) }), '#D98A16', 1.08);
     });
 
     this.engine.on('move', ({ toIdx }) => {
@@ -101,27 +155,56 @@ export class CanvasRenderer {
       this.cellScale[toIdx] = 1.12;
     });
 
-    this.engine.on('merge', ({ toIdx, tier, combo, bonusCoins, isNewDiscovery }) => {
+    this.engine.on('merge', ({ fromIdx, toIdx, tier, sourceTier, combo, bonusCoins, isNewDiscovery }) => {
       this.cellScale[toIdx] = 1.42;
-      const cell = this.layout.cellRects[toIdx];
-      if (!cell) return;
-      const cx = cell.x + cell.w / 2;
-      const cy = cell.y + cell.h / 2;
+      const fromCell = this.layout.cellRects[fromIdx];
+      const toCell = this.layout.cellRects[toIdx];
+      if (!toCell) return;
+
+      const cx = toCell.x + toCell.w / 2;
+      const cy = toCell.y + toCell.h / 2;
+
+      // Fly-to-merge glide ghost from source cell to target cell
+      if (fromCell && sourceTier) {
+        this.flyingAnims.push({
+          fromX: fromCell.x + fromCell.w / 2,
+          fromY: fromCell.y + fromCell.h / 2,
+          toX: cx,
+          toY: cy,
+          tier: sourceTier,
+          t: 0,
+          dur: 0.18,
+        });
+      }
+
       const dessert = getDessert(tier);
       this.spawnParticles(cx, cy, dessert.primary, 14, 'star');
       this.spawnParticles(cx, cy, '#FFD166', 10, 'circle');
-      this.spawnFloater(cx, cy - cell.h * 0.25, `+${formatCoins(bonusCoins)}`, '#F4A261', 1.15);
+      this.spawnFloater(cx, cy - toCell.h * 0.25, `+${formatCoins(bonusCoins)} G`, '#F4A261', 1.1);
       if (combo >= 2) {
         this.spawnFloater(
           cx,
-          cy - cell.h * 0.55,
+          cy - toCell.h * 0.55,
           `${t(this.engine.state.locale, 'combo')} ×${combo}!`,
           '#FF5C8A',
-          1.25
+          1.22
         );
       }
       if (isNewDiscovery) {
-        this.spawnParticles(cx, cy, '#FFD700', 20, 'star');
+        this.spawnParticles(cx, cy, '#FFD700', 22, 'star');
+      }
+    });
+
+    this.engine.on('orderArrived', ({ order }) => {
+      this.orderSlide.set(order.id, 0);
+      if (order.isVip) {
+        this.spawnFloater(
+          this.width / 2,
+          this.layout.counterRect.y + 12,
+          `👑 ${t(this.engine.state.locale, 'vipArrived')}`,
+          '#D98C00',
+          1.25
+        );
       }
     });
 
@@ -129,9 +212,9 @@ export class CanvasRenderer {
       const target = this.layout.orderRects.find((o) => o.orderId === order.id);
       const cx = target ? target.rect.x + target.rect.w / 2 : this.width / 2;
       const cy = target ? target.rect.y + target.rect.h / 2 : this.layout.counterRect.y + 40;
-      this.spawnParticles(cx, cy, '#FFD166', 18, 'star');
-      this.spawnParticles(cx, cy, '#6BBF59', 10, 'circle');
-      this.spawnFloater(cx, cy - 10, `+${formatCoins(reward)} G`, '#E09F1F', 1.35);
+      this.spawnParticles(cx, cy, '#FF758F', order.isVip ? 16 : 10, 'heart');
+      this.spawnParticles(cx, cy, '#FFD166', order.isVip ? 22 : 14, 'star');
+      this.spawnFloater(cx, cy - 10, `+${formatCoins(reward)} G`, order.isVip ? '#D97706' : '#E09F1F', order.isVip ? 1.45 : 1.3);
     });
 
     this.engine.on('feverStart', () => {
@@ -141,15 +224,28 @@ export class CanvasRenderer {
         this.layout.boardRect.y + 10,
         t(this.engine.state.locale, 'feverActive'),
         '#FF5C8A',
-        1.5
+        1.45
+      );
+    });
+
+    this.engine.on('branchOpened', ({ branchCount }) => {
+      this.spawnParticles(this.width / 2, this.height * 0.45, '#FFD700', 36, 'star');
+      this.spawnParticles(this.width / 2, this.height * 0.45, '#FF8FA3', 18, 'heart');
+      this.spawnFloater(
+        this.width / 2,
+        this.height * 0.42,
+        `🌟 ${t(this.engine.state.locale, 'branchLabel', { n: branchCount })}!`,
+        '#D97706',
+        1.45
       );
     });
 
     this.engine.on('incomePulse', () => {
-      // Gently float a tiny coin sparkle from one random occupied cell
+      const size = this.engine.getBoardSize();
       const occupied = [];
-      for (let i = 0; i < BOARD_SIZE; i++) {
-        if (this.engine.state.board[i]) occupied.push(i);
+      for (let i = 0; i < size; i++) {
+        const it = this.engine.state.board[i];
+        if (it && !it.isGift) occupied.push(i);
       }
       if (occupied.length === 0) return;
       const pick = occupied[Math.floor(Math.random() * occupied.length)];
@@ -162,20 +258,19 @@ export class CanvasRenderer {
           cell.y + cell.h * 0.18,
           `+${formatCoins(gain)}`,
           '#D98A16',
-          0.78
+          0.76
         );
       }
     });
   }
 
   /**
-   * Resize backing store for crisp high-DPI rendering.
    * @param {number} cssWidth
    * @param {number} cssHeight
    */
   resize(cssWidth, cssHeight) {
-    this.width = Math.max(300, Math.floor(cssWidth));
-    this.height = Math.max(420, Math.floor(cssHeight));
+    this.width = Math.max(290, Math.floor(cssWidth));
+    this.height = Math.max(380, Math.floor(cssHeight));
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
@@ -183,39 +278,44 @@ export class CanvasRenderer {
   }
 
   /**
-   * Compute non-overlapping responsive stage geometry.
+   * Compute responsive non-overlapping geometry supporting both 4x4 and 5x4 grids.
    * @param {number} w
    * @param {number} h
    * @returns {StageLayout}
    */
   _computeLayout(w, h) {
-    const pad = Math.max(10, Math.min(18, w * 0.032));
-    const awningH = Math.max(24, Math.min(34, h * 0.048));
-    const counterH = Math.max(96, Math.min(132, h * 0.21));
-    const ovenH = Math.max(66, Math.min(86, h * 0.135));
-    const gap = Math.max(10, Math.min(16, h * 0.02));
+    const rows = this.engine.getBoardRows();
+    const pad = Math.max(8, Math.min(16, w * 0.028));
+    const awningH = Math.max(20, Math.min(30, h * 0.044));
+    const counterH = Math.max(86, Math.min(122, h * 0.20));
+    const actionH = Math.max(58, Math.min(76, h * 0.125));
+    const gap = Math.max(8, Math.min(14, h * 0.018));
 
     const counterRect = {
       x: pad,
-      y: awningH + 6,
+      y: awningH + 4,
       w: w - pad * 2,
       h: counterH,
     };
 
-    const availBoardH = Math.max(180, h - (counterRect.y + counterRect.h) - ovenH - gap * 2 - pad);
+    const availBoardH = Math.max(160, h - (counterRect.y + counterRect.h) - actionH - gap * 2 - pad);
     const availBoardW = w - pad * 2;
-    const boardSide = Math.min(availBoardW, availBoardH);
-    const boardX = (w - boardSide) / 2;
-    const boardY = counterRect.y + counterRect.h + gap + (availBoardH - boardSide) / 2;
-    const boardRect = { x: boardX, y: boardY, w: boardSide, h: boardSide };
 
-    const innerPad = Math.max(8, boardSide * 0.032);
-    const cellGap = Math.max(6, boardSide * 0.022);
-    const cellSize = (boardSide - innerPad * 2 - cellGap * (BOARD_COLS - 1)) / BOARD_COLS;
+    const innerPad = Math.max(7, Math.min(12, availBoardW * 0.024));
+    const cellGap = Math.max(5, Math.min(9, availBoardW * 0.016));
+    const maxCellW = (availBoardW - innerPad * 2 - cellGap * (BOARD_COLS - 1)) / BOARD_COLS;
+    const maxCellH = (availBoardH - innerPad * 2 - cellGap * (rows - 1)) / rows;
+    const cellSize = Math.max(36, Math.floor(Math.min(maxCellW, maxCellH)));
+
+    const boardW = innerPad * 2 + cellSize * BOARD_COLS + cellGap * (BOARD_COLS - 1);
+    const boardH = innerPad * 2 + cellSize * rows + cellGap * (rows - 1);
+    const boardX = (w - boardW) / 2;
+    const boardY = counterRect.y + counterRect.h + gap + (availBoardH - boardH) / 2;
+    const boardRect = { x: boardX, y: boardY, w: boardW, h: boardH };
 
     /** @type {Rect[]} */
     const cellRects = [];
-    for (let row = 0; row < BOARD_ROWS; row++) {
+    for (let row = 0; row < rows; row++) {
       for (let col = 0; col < BOARD_COLS; col++) {
         cellRects.push({
           x: boardRect.x + innerPad + col * (cellSize + cellGap),
@@ -226,29 +326,33 @@ export class CanvasRenderer {
       }
     }
 
-    const ovenW = Math.min(boardSide, w - pad * 2);
-    const ovenRect = {
-      x: (w - ovenW) / 2,
-      y: h - ovenH - pad,
-      w: ovenW,
-      h: ovenH,
-    };
+    // Bottom action row: [ Magic Oven ] [ Sort ] [ Sell Bin ]
+    const rowW = Math.min(Math.max(boardW, w - pad * 2), w - pad * 2);
+    const rowX = (w - rowW) / 2;
+    const rowY = h - actionH - pad;
+    const btnGap = 8;
+    const sideBtnW = Math.max(56, Math.min(82, Math.floor(rowW * 0.18)));
+    const ovenW = Math.max(140, rowW - sideBtnW * 2 - btnGap * 2);
+
+    const ovenRect = { x: rowX, y: rowY, w: ovenW, h: actionH };
+    const sortRect = { x: rowX + ovenW + btnGap, y: rowY, w: sideBtnW, h: actionH };
+    const sellRect = { x: sortRect.x + sideBtnW + btnGap, y: rowY, w: sideBtnW, h: actionH };
 
     // Order cards inside counterRect
     const orders = this.engine.state.orders;
     /** @type {StageLayout['orderRects']} */
     const orderRects = [];
     const slotCount = 2;
-    const slotGap = 10;
+    const slotGap = 8;
     const slotW = (counterRect.w - slotGap * (slotCount + 1)) / slotCount;
-    const slotH = counterRect.h - 14;
+    const slotH = counterRect.h - 12;
     for (let i = 0; i < orders.length; i++) {
       const ox = counterRect.x + slotGap + i * (slotW + slotGap);
-      const oy = counterRect.y + 7;
+      const oy = counterRect.y + 6;
       orderRects.push({
         orderId: orders[i].id,
         rect: { x: ox, y: oy, w: slotW, h: slotH },
-        catX: ox + Math.min(44, slotW * 0.25),
+        catX: ox + Math.min(40, slotW * 0.23),
         catY: oy + slotH * 0.56,
       });
     }
@@ -256,12 +360,15 @@ export class CanvasRenderer {
     return {
       width: w,
       height: h,
+      rows,
       counterRect,
       orderRects,
       boardRect,
       cellRects,
       cellSize,
       ovenRect,
+      sortRect,
+      sellRect,
     };
   }
 
@@ -270,12 +377,12 @@ export class CanvasRenderer {
    * @param {number} y
    * @param {string} color
    * @param {number} count
-   * @param {'circle' | 'star'} kind
+   * @param {'circle' | 'star' | 'heart'} kind
    */
   spawnParticles(x, y, color, count, kind) {
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 50 + Math.random() * 140;
+      const spd = 48 + Math.random() * 135;
       this.particles.push({
         x,
         y,
@@ -315,15 +422,30 @@ export class CanvasRenderer {
    */
   render(dtSec) {
     this.time += dtSec;
-    // Keep orderRects synced with live orders
     this.layout = this._computeLayout(this.width, this.height);
 
     // Relax spring scales
-    for (let i = 0; i < BOARD_SIZE; i++) {
+    for (let i = 0; i < MAX_BOARD_SIZE; i++) {
       this.cellScale[i] += (1 - this.cellScale[i]) * Math.min(1, dtSec * 13);
     }
     this.ovenScale += (1 - this.ovenScale) * Math.min(1, dtSec * 14);
+    this.sortScale += (1 - this.sortScale) * Math.min(1, dtSec * 14);
+    this.sellScale += (1 - this.sellScale) * Math.min(1, dtSec * 14);
     if (this.ovenShake > 0) this.ovenShake = Math.max(0, this.ovenShake - dtSec);
+
+    // Advance order slide-in animations
+    for (const [id, val] of this.orderSlide.entries()) {
+      const next = Math.min(1, val + dtSec * 4.2);
+      if (next >= 1) this.orderSlide.delete(id);
+      else this.orderSlide.set(id, next);
+    }
+
+    // Advance fly-to-merge glide ghosts
+    for (let i = this.flyingAnims.length - 1; i >= 0; i--) {
+      const a = this.flyingAnims[i];
+      a.t += dtSec;
+      if (a.t >= a.dur) this.flyingAnims.splice(i, 1);
+    }
 
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -335,7 +457,7 @@ export class CanvasRenderer {
       }
       p.x += p.vx * dtSec;
       p.y += p.vy * dtSec;
-      p.vy += 260 * dtSec;
+      p.vy += (p.kind === 'heart' ? -30 : 250) * dtSec;
     }
 
     // Update floating text
@@ -356,8 +478,9 @@ export class CanvasRenderer {
     this._drawBackground(ctx);
     this._drawCounterAndOrders(ctx);
     this._drawBoard(ctx);
+    this._drawFlyingMerges(ctx);
     this._drawTutorialHint(ctx);
-    this._drawOvenBar(ctx);
+    this._drawActionRow(ctx);
     this._drawDraggedItem(ctx);
     this._drawParticlesAndFloaters(ctx);
 
@@ -368,32 +491,32 @@ export class CanvasRenderer {
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawBackground(ctx) {
+    const theme = this.engine.getActiveTheme();
     const isFever = this.engine.state.feverRemainingSec > 0;
     const grad = ctx.createLinearGradient(0, 0, 0, this.height);
     if (isFever) {
       grad.addColorStop(0, '#FFF1C9');
       grad.addColorStop(1, '#FFE3B3');
     } else {
-      grad.addColorStop(0, '#FFF9F0');
-      grad.addColorStop(1, '#FDECD8');
+      grad.addColorStop(0, theme.bgTop);
+      grad.addColorStop(1, theme.bgBot);
     }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Cozy bakery striped awning across top
-    const awningH = this.layout.counterRect.y - 6;
-    const stripeW = 34;
+    // Striped bakery awning using active branch theme
+    const awningH = this.layout.counterRect.y - 4;
+    const stripeW = 32;
     const count = Math.ceil(this.width / stripeW) + 1;
     for (let i = 0; i < count; i++) {
       const sx = i * stripeW;
-      ctx.fillStyle = i % 2 === 0 ? (isFever ? '#FFB703' : '#FF8FA3') : '#FFFDF9';
+      ctx.fillStyle = i % 2 === 0 ? (isFever ? '#FFB703' : theme.awning) : theme.awningAlt;
       ctx.beginPath();
       ctx.rect(sx, 0, stripeW, awningH - 6);
       ctx.arc(sx + stripeW / 2, awningH - 6, stripeW / 2, 0, Math.PI);
       ctx.fill();
     }
 
-    // Fever subtle border glow
     if (isFever) {
       ctx.save();
       ctx.strokeStyle = `rgba(255, 183, 3, ${0.45 + Math.sin(this.time * 8) * 0.25})`;
@@ -407,94 +530,131 @@ export class CanvasRenderer {
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawCounterAndOrders(ctx) {
+    const theme = this.engine.getActiveTheme();
     const { counterRect, orderRects } = this.layout;
     const locale = this.engine.state.locale;
 
-    // Wooden bakery counter shelf
     ctx.save();
     roundRectPath(ctx, counterRect.x, counterRect.y, counterRect.w, counterRect.h, 16);
-    ctx.fillStyle = '#F6DFC2';
+    ctx.fillStyle = theme.counter;
     ctx.fill();
-    ctx.strokeStyle = '#D9B186';
+    ctx.strokeStyle = theme.counterStroke;
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
-    // Draw each active cat customer order card
     for (let i = 0; i < this.engine.state.orders.length; i++) {
       const order = this.engine.state.orders[i];
       const slot = orderRects[i];
       if (!slot) continue;
       const { rect, catX, catY } = slot;
 
-      const hasMatchingOnBoard = this.engine.state.board.some((it) => it && it.tier === order.targetTier);
+      const slideP = this.orderSlide.has(order.id) ? (this.orderSlide.get(order.id) || 0) : 1;
+      const easeSlide = 1 - Math.pow(1 - slideP, 3);
+      const slideOffsetX = (1 - easeSlide) * 32;
+
+      const hasMatchingOnBoard = this.engine.state.board.some((it) => it && !it.isGift && it.tier === order.targetTier);
       const isDragMatch = Boolean(this.dragState && this.dragState.tier === order.targetTier);
       const isDragHover = Boolean(this.dragState && this.dragState.hoverOrderId === order.id && isDragMatch);
+      const isVip = Boolean(order.isVip);
+
+      ctx.save();
+      ctx.translate(slideOffsetX, 0);
+      ctx.globalAlpha = Math.min(1, slideP * 1.4);
 
       roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 13);
-      ctx.fillStyle = isDragHover ? '#E6F9E6' : hasMatchingOnBoard ? '#FFFDF5' : '#FFF8EE';
+      ctx.fillStyle = isDragHover
+        ? '#E6F9E6'
+        : isVip
+          ? '#FFF9E2'
+          : hasMatchingOnBoard
+            ? '#FFFDF5'
+            : '#FFF8EE';
       ctx.fill();
-      ctx.lineWidth = isDragHover ? 3.5 : hasMatchingOnBoard ? 2.8 : 1.8;
-      ctx.strokeStyle = isDragHover ? '#38B000' : hasMatchingOnBoard ? '#6BBF59' : '#E2C29F';
+      ctx.lineWidth = isDragHover ? 3.5 : isVip ? 3 : hasMatchingOnBoard ? 2.6 : 1.8;
+      ctx.strokeStyle = isDragHover
+        ? '#38B000'
+        : isVip
+          ? '#F59E0B'
+          : hasMatchingOnBoard
+            ? '#6BBF59'
+            : '#E2C29F';
       ctx.stroke();
 
-      // Cat customer avatar
       const isNarrowCard = rect.w < 195;
-      const catR = Math.min(rect.h * 0.31, rect.w * (isNarrowCard ? 0.135 : 0.16), 26);
-      drawCatCustomer(ctx, order.catVariant, catX, catY, catR, this.time, hasMatchingOnBoard || isDragMatch);
+      const catR = Math.min(rect.h * 0.29, rect.w * (isNarrowCard ? 0.13 : 0.155), 24);
+      drawCatCustomer(ctx, order.catVariant, catX, catY + (isVip ? 3 : 0), catR, this.time, hasMatchingOnBoard || isDragMatch, isVip);
 
       // Desired dessert speech bubble
       const bubbleX = catX + catR + (isNarrowCard ? 6 : 10);
       const bubbleW = rect.x + rect.w - bubbleX - (isNarrowCard ? 6 : 8);
-      const bubbleH = rect.h - 16;
-      const bubbleY = rect.y + 8;
+      const bubbleH = rect.h - (isVip ? 20 : 14);
+      const bubbleY = rect.y + 7;
 
       roundRectPath(ctx, bubbleX, bubbleY, bubbleW, bubbleH, 10);
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
-      ctx.strokeStyle = '#EAD2B7';
+      ctx.strokeStyle = isVip ? '#F7D070' : '#EAD2B7';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      const dessertR = Math.min(bubbleH * 0.34, bubbleW * (isNarrowCard ? 0.2 : 0.24), 22);
+      const dessertR = Math.min(bubbleH * 0.34, bubbleW * (isNarrowCard ? 0.2 : 0.24), 21);
       drawDessert(ctx, order.targetTier, bubbleX + dessertR + 6, bubbleY + bubbleH * 0.5, dessertR, {
         showBadge: true,
         time: this.time,
       });
 
-      // Reward text & Serve badge
       const textX = bubbleX + dessertR * 2 + (isNarrowCard ? 10 : 14);
       const maxTextW = Math.max(24, bubbleX + bubbleW - textX - 6);
       const reward = this.engine.getOrderReward(order);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#5C3D2E';
-      ctx.font = `800 ${Math.max(11, Math.min(15, bubbleH * 0.22))}px system-ui, -apple-system, sans-serif`;
+      ctx.fillStyle = isVip ? '#B45309' : '#5C3D2E';
+      ctx.font = `800 ${Math.max(11, Math.min(14.5, bubbleH * 0.22))}px system-ui, -apple-system, sans-serif`;
       ctx.fillText(`+${formatCoins(reward)}`, textX, bubbleY + bubbleH * 0.34, maxTextW);
 
       if (hasMatchingOnBoard) {
         const badgeText = isDragMatch ? t(locale, 'dropToServe') : t(locale, 'tapToServe');
-        const pillW = Math.min(bubbleX + bubbleW - textX - 4, 68);
-        roundRectPath(ctx, textX - 2, bubbleY + bubbleH * 0.54, pillW, 20, 10);
-        ctx.fillStyle = '#52B788';
+        const pillW = Math.min(maxTextW, 66);
+        roundRectPath(ctx, textX - 2, bubbleY + bubbleH * 0.54, pillW, 19, 9.5);
+        ctx.fillStyle = isVip ? '#F59E0B' : '#52B788';
         ctx.fill();
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+        ctx.font = '700 10.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(badgeText, textX - 2 + pillW / 2, bubbleY + bubbleH * 0.54 + 10.5);
+        ctx.fillText(badgeText, textX - 2 + pillW / 2, bubbleY + bubbleH * 0.54 + 10, pillW - 4);
       } else {
-        const dName = locale === 'zh' ? getDessert(order.targetTier).zh : getDessert(order.targetTier).en;
-        ctx.fillStyle = '#9C7B63';
-        ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
-        const maxW = Math.max(24, bubbleX + bubbleW - textX - 6);
+        const dName = isVip
+          ? `👑 ${t(locale, 'vipBadge')}`
+          : (locale === 'zh' ? getDessert(order.targetTier).zh : getDessert(order.targetTier).en);
+        ctx.fillStyle = isVip ? '#D97706' : '#9C7B63';
+        ctx.font = `${isVip ? '800' : '600'} 10.5px system-ui, -apple-system, sans-serif`;
         let clipped = dName;
-        if (ctx.measureText(clipped).width > maxW) {
-          while (clipped.length > 1 && ctx.measureText(clipped + '…').width > maxW) {
+        if (ctx.measureText(clipped).width > maxTextW) {
+          while (clipped.length > 1 && ctx.measureText(clipped + '…').width > maxTextW) {
             clipped = clipped.slice(0, -1);
           }
           clipped += '…';
         }
         ctx.fillText(clipped, textX, bubbleY + bubbleH * 0.68);
       }
+
+      // VIP Patience Timer Bar at bottom of VIP order card
+      if (isVip && typeof order.patienceSec === 'number' && typeof order.maxPatienceSec === 'number') {
+        const pct = Math.max(0, Math.min(1, order.patienceSec / order.maxPatienceSec));
+        const barX = rect.x + 8;
+        const barY = rect.y + rect.h - 9;
+        const barW = rect.w - 16;
+        roundRectPath(ctx, barX, barY, barW, 5, 2.5);
+        ctx.fillStyle = '#F3DFBA';
+        ctx.fill();
+        if (pct > 0.01) {
+          roundRectPath(ctx, barX, barY, Math.max(5, barW * pct), 5, 2.5);
+          ctx.fillStyle = pct < 0.28 ? '#EF4444' : '#F59E0B';
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
     }
 
     ctx.restore();
@@ -504,55 +664,60 @@ export class CanvasRenderer {
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawBoard(ctx) {
+    const theme = this.engine.getActiveTheme();
     const { boardRect, cellRects, cellSize } = this.layout;
+    const size = this.engine.getBoardSize();
 
-    // Bakery pastry tray container
     ctx.save();
     roundRectPath(ctx, boardRect.x, boardRect.y, boardRect.w, boardRect.h, 20);
-    ctx.fillStyle = '#EAD2B7';
+    ctx.fillStyle = theme.board;
     ctx.fill();
-    ctx.strokeStyle = '#C99E72';
+    ctx.strokeStyle = theme.boardStroke;
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Inner grid cells
-    for (let i = 0; i < BOARD_SIZE; i++) {
+    for (let i = 0; i < size; i++) {
       const cell = cellRects[i];
+      if (!cell) continue;
       const item = this.engine.state.board[i];
       const isSource = Boolean(this.dragState && this.dragState.cellIdx === i);
       const isMergeTarget = Boolean(
         this.dragState &&
         !isSource &&
         item &&
+        !item.isGift &&
         item.tier === this.dragState.tier &&
         item.tier < 12
       );
       const isHovered = Boolean(this.dragState && this.dragState.hoverCell === i && !isSource);
 
-      roundRectPath(ctx, cell.x, cell.y, cell.w, cell.h, 14);
+      roundRectPath(ctx, cell.x, cell.y, cell.w, cell.h, 13);
       if (isHovered && isMergeTarget) {
         ctx.fillStyle = '#FFF3B0';
       } else if (isMergeTarget) {
         ctx.fillStyle = '#FFF8D6';
+      } else if (item?.isGift) {
+        ctx.fillStyle = '#FFF6DE';
       } else if (isHovered) {
-        ctx.fillStyle = '#FFFDF8';
+        ctx.fillStyle = '#FFFFFF';
       } else {
-        ctx.fillStyle = '#FFF7EB';
+        ctx.fillStyle = theme.cell;
       }
       ctx.fill();
 
-      // Cell border / golden pulsing halo on mergeable matches
       if (isMergeTarget) {
         const glow = 0.55 + Math.sin(this.time * 10) * 0.35;
         ctx.strokeStyle = `rgba(255, 168, 0, ${glow})`;
         ctx.lineWidth = 3.2;
+      } else if (item?.isGift) {
+        ctx.strokeStyle = '#FF8FA3';
+        ctx.lineWidth = 2.4;
       } else {
-        ctx.strokeStyle = '#DFC19E';
+        ctx.strokeStyle = theme.cellStroke;
         ctx.lineWidth = 1.6;
       }
       ctx.stroke();
 
-      // Draw dessert inside cell (dimmed if currently being dragged)
       if (item) {
         ctx.save();
         if (isSource) ctx.globalAlpha = 0.28;
@@ -561,10 +726,14 @@ export class CanvasRenderer {
         const sc = this.cellScale[i];
         ctx.translate(cx, cy);
         ctx.scale(sc, sc);
-        drawDessert(ctx, item.tier, 0, 0, cellSize * 0.4, {
-          showBadge: true,
-          time: this.time,
-        });
+        if (item.isGift) {
+          drawGiftBox(ctx, 0, 0, cellSize * 0.4, this.time);
+        } else {
+          drawDessert(ctx, item.tier, 0, 0, cellSize * 0.4, {
+            showBadge: true,
+            time: this.time,
+          });
+        }
         ctx.restore();
       }
     }
@@ -573,20 +742,40 @@ export class CanvasRenderer {
   }
 
   /**
+   * Draw smooth fly-to-merge glide ghosts.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawFlyingMerges(ctx) {
+    for (const a of this.flyingAnims) {
+      const p = Math.min(1, a.t / a.dur);
+      const ease = 1 - Math.pow(1 - p, 2);
+      const x = a.fromX + (a.toX - a.fromX) * ease;
+      const y = a.fromY + (a.toY - a.fromY) * ease - Math.sin(p * Math.PI) * 18;
+      ctx.save();
+      ctx.globalAlpha = 1 - p * 0.4;
+      drawDessert(ctx, a.tier, x, y, this.layout.cellSize * 0.4 * (1 - p * 0.15), {
+        showBadge: false,
+        time: this.time,
+      });
+      ctx.restore();
+    }
+  }
+
+  /**
    * Show animated bouncing merge hint until player performs their first merge.
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawTutorialHint(ctx) {
-    if (this.engine.state.mergesCompleted > 0 || this.dragState) return;
-    // Find first pair of identical items
+    if (this.engine.state.totalMergesCompleted > 0 || this.dragState) return;
+    const size = this.engine.getBoardSize();
     let idxA = -1;
     let idxB = -1;
-    for (let i = 0; i < BOARD_SIZE; i++) {
+    for (let i = 0; i < size; i++) {
       const a = this.engine.state.board[i];
-      if (!a) continue;
-      for (let j = i + 1; j < BOARD_SIZE; j++) {
+      if (!a || a.isGift) continue;
+      for (let j = i + 1; j < size; j++) {
         const b = this.engine.state.board[j];
-        if (b && b.tier === a.tier) {
+        if (b && !b.isGift && b.tier === a.tier) {
           idxA = i;
           idxB = j;
           break;
@@ -609,7 +798,6 @@ export class CanvasRenderer {
     const hy = ay + (by - ay) * ease + 16;
 
     ctx.save();
-    // Dashed guiding line
     ctx.strokeStyle = 'rgba(255, 117, 143, 0.75)';
     ctx.lineWidth = 3;
     ctx.setLineDash([6, 5]);
@@ -619,28 +807,36 @@ export class CanvasRenderer {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Pointer hand emoji bubble
-    ctx.font = '26px system-ui, sans-serif';
+    ctx.font = '24px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('👆', hx, hy);
 
-    // Short banner under cells
     const hintText = t(this.engine.state.locale, 'tutorialHint');
-    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
-    const tw = ctx.measureText(hintText).width + 24;
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+    const maxW = this.layout.boardRect.w - 16;
+    const tw = Math.min(maxW, ctx.measureText(hintText).width + 22);
     const tx = this.layout.boardRect.x + this.layout.boardRect.w / 2;
     const ty = this.layout.boardRect.y + this.layout.boardRect.h - 14;
-    roundRectPath(ctx, tx - tw / 2, ty - 14, tw, 26, 13);
-    ctx.fillStyle = 'rgba(92, 61, 46, 0.88)';
+    roundRectPath(ctx, tx - tw / 2, ty - 13, tw, 24, 12);
+    ctx.fillStyle = 'rgba(92, 61, 46, 0.9)';
     ctx.fill();
     ctx.fillStyle = '#FFF8F0';
-    ctx.fillText(hintText, tx, ty - 1);
+    ctx.fillText(hintText, tx, ty - 1, tw - 12);
     ctx.restore();
   }
 
   /**
-   * Interactive Magic Oven action bar at bottom of Canvas.
+   * Bottom Action Row: Magic Oven + Sort Button + Drag-to-Sell Recycle Bin.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawActionRow(ctx) {
+    this._drawOvenBar(ctx);
+    this._drawSortButton(ctx);
+    this._drawSellBin(ctx);
+  }
+
+  /**
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawOvenBar(ctx) {
@@ -649,7 +845,6 @@ export class CanvasRenderer {
     const progress = this.engine.getOvenProgress();
     const isFull = this.engine.getEmptyIndices().length === 0;
     const spawnTier = getSpawnTier(this.engine.state.upgrades.baseTier);
-
     const shakeX = this.ovenShake > 0 ? Math.sin(this.time * 55) * 6 * (this.ovenShake / 0.32) : 0;
 
     ctx.save();
@@ -657,13 +852,11 @@ export class CanvasRenderer {
     ctx.scale(this.ovenScale, this.ovenScale);
     ctx.translate(-o.w / 2, -o.h / 2);
 
-    // 3D button base shadow
-    roundRectPath(ctx, 0, 4, o.w, o.h, 18);
+    roundRectPath(ctx, 0, 4, o.w, o.h, 16);
     ctx.fillStyle = isFull ? '#B96A6A' : '#C96839';
     ctx.fill();
 
-    // Button surface
-    roundRectPath(ctx, 0, 0, o.w, o.h - 4, 18);
+    roundRectPath(ctx, 0, 0, o.w, o.h - 4, 16);
     const btnGrad = ctx.createLinearGradient(0, 0, 0, o.h);
     if (isFull) {
       btnGrad.addColorStop(0, '#E89B9B');
@@ -675,36 +868,33 @@ export class CanvasRenderer {
     ctx.fillStyle = btnGrad;
     ctx.fill();
     ctx.strokeStyle = '#5C3D2E';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Preview of next baked dessert on the left
-    const iconR = Math.min(24, (o.h - 14) * 0.44);
-    ctx.fillStyle = 'rgba(255, 248, 236, 0.9)';
+    const iconR = Math.min(20, (o.h - 14) * 0.42);
+    ctx.fillStyle = 'rgba(255, 248, 236, 0.92)';
     ctx.beginPath();
-    ctx.arc(o.h * 0.56, (o.h - 4) / 2, iconR + 5, 0, Math.PI * 2);
+    ctx.arc(o.h * 0.52, (o.h - 4) / 2, iconR + 4, 0, Math.PI * 2);
     ctx.fill();
-    drawDessert(ctx, spawnTier, o.h * 0.56, (o.h - 4) / 2, iconR * 0.92, { showBadge: true, time: this.time });
+    drawDessert(ctx, spawnTier, o.h * 0.52, (o.h - 4) / 2, iconR * 0.9, { showBadge: true, time: this.time });
 
-    // Label + progress bar on the right
-    const leftX = o.h + 12;
-    const barW = o.w - leftX - 18;
+    const leftX = o.h * 0.98 + 4;
+    const barW = Math.max(40, o.w - leftX - 12);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `800 ${Math.max(14, Math.min(18, o.h * 0.25))}px system-ui, -apple-system, sans-serif`;
+    ctx.font = `800 ${Math.max(12, Math.min(16, o.h * 0.24))}px system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const label = isFull ? t(locale, 'boardFull') : `🔥 ${t(locale, 'ovenTap')}`;
-    ctx.fillText(label, leftX, o.h * 0.32);
+    ctx.fillText(label, leftX, o.h * 0.31, barW);
 
-    // Baking progress bar
-    const barY = o.h * 0.58;
-    const barH = 12;
-    roundRectPath(ctx, leftX, barY, barW, barH, 6);
+    const barY = o.h * 0.57;
+    const barH = 11;
+    roundRectPath(ctx, leftX, barY, barW, barH, 5.5);
     ctx.fillStyle = 'rgba(92, 61, 46, 0.35)';
     ctx.fill();
 
     if (progress > 0.01) {
-      roundRectPath(ctx, leftX, barY, Math.max(10, barW * progress), barH, 6);
+      roundRectPath(ctx, leftX, barY, Math.max(10, barW * progress), barH, 5.5);
       ctx.fillStyle = isFull ? '#FFD6A5' : '#FFF3B0';
       ctx.fill();
     }
@@ -713,7 +903,120 @@ export class CanvasRenderer {
   }
 
   /**
-   * Draw currently dragged dessert floating under pointer.
+   * One-tap Sort button.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawSortButton(ctx) {
+    const r = this.layout.sortRect;
+    const locale = this.engine.state.locale;
+
+    ctx.save();
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    ctx.scale(this.sortScale, this.sortScale);
+    ctx.translate(-r.w / 2, -r.h / 2);
+
+    roundRectPath(ctx, 0, 4, r.w, r.h, 15);
+    ctx.fillStyle = '#4B7B99';
+    ctx.fill();
+
+    roundRectPath(ctx, 0, 0, r.w, r.h - 4, 15);
+    ctx.fillStyle = '#74B3CE';
+    ctx.fill();
+    ctx.strokeStyle = '#5C3D2E';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 18px system-ui, sans-serif';
+    ctx.fillText('⇅', r.w / 2, r.h * 0.34);
+    ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+    ctx.fillText(t(locale, 'sortBtn'), r.w / 2, r.h * 0.68, r.w - 8);
+
+    ctx.restore();
+  }
+
+  /**
+   * Drag-to-Sell / Recycle Bin (lights up with exact coin value while dragging a dessert).
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawSellBin(ctx) {
+    const r = this.layout.sellRect;
+    const locale = this.engine.state.locale;
+    const dragging = Boolean(this.dragState);
+    const hovering = Boolean(this.dragState && this.dragState.hoverSell);
+    const scale = hovering ? 1.09 : this.sellScale;
+
+    ctx.save();
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-r.w / 2, -r.h / 2);
+
+    roundRectPath(ctx, 0, 4, r.w, r.h, 15);
+    ctx.fillStyle = hovering ? '#B91C1C' : dragging ? '#C26D27' : '#9C7B63';
+    ctx.fill();
+
+    roundRectPath(ctx, 0, 0, r.w, r.h - 4, 15);
+    ctx.fillStyle = hovering ? '#EF4444' : dragging ? '#F59E0B' : '#EED9C4';
+    ctx.fill();
+    ctx.strokeStyle = '#5C3D2E';
+    ctx.lineWidth = hovering ? 2.8 : 2.2;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = dragging ? '#FFFFFF' : '#5C3D2E';
+    // Crisp vector icon (coin bag when dragging, recycle bin lid+body when idle)
+    const ix = r.w / 2;
+    const iy = r.h * 0.34;
+    if (dragging) {
+      ctx.fillStyle = '#FFE066';
+      ctx.strokeStyle = '#5C3D2E';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#5C3D2E';
+      ctx.font = '900 10px system-ui, sans-serif';
+      ctx.fillText('G', ix, iy + 0.5);
+    } else {
+      ctx.strokeStyle = '#5C3D2E';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ix - 8, iy - 5);
+      ctx.lineTo(ix + 8, iy - 5);
+      ctx.moveTo(ix - 3, iy - 8);
+      ctx.lineTo(ix + 3, iy - 8);
+      ctx.stroke();
+      roundRectPath(ctx, ix - 6.5, iy - 4, 13, 12, 2.5);
+      ctx.fillStyle = '#FFF7EB';
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ix - 2.2, iy - 1);
+      ctx.lineTo(ix - 2.2, iy + 5);
+      ctx.moveTo(ix + 2.2, iy - 1);
+      ctx.lineTo(ix + 2.2, iy + 5);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = dragging ? '#FFFFFF' : '#5C3D2E';
+    if (this.dragState) {
+      const val = getSellValue(this.dragState.tier, this.engine.getTotalMultiplier());
+      ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`+${formatCoins(val)}`, r.w / 2, r.h * 0.72, r.w - 8);
+    } else {
+      ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+      ctx.fillText(t(locale, 'sellBtn'), r.w / 2, r.h * 0.72, r.w - 8);
+    }
+
+    ctx.restore();
+  }
+
+  /**
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawDraggedItem(ctx) {
@@ -743,6 +1046,8 @@ export class CanvasRenderer {
       ctx.globalAlpha = alpha;
       if (p.kind === 'star') {
         drawStar(ctx, p.x, p.y, p.size * 1.15, p.color, '#5C3D2E');
+      } else if (p.kind === 'heart') {
+        drawHeart(ctx, p.x, p.y, p.size * 1.45, p.color);
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
@@ -756,7 +1061,7 @@ export class CanvasRenderer {
       const alpha = Math.max(0, 1 - Math.pow(f.life / f.maxLife, 1.8));
       ctx.save();
       ctx.globalAlpha = alpha;
-      const fontSize = Math.round(16 * f.scale);
+      const fontSize = Math.round(15.5 * f.scale);
       ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';

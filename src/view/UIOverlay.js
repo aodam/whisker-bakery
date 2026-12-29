@@ -1,12 +1,14 @@
 // @ts-check
 /**
- * HUD Overlay & Modals controller.
+ * HUD Overlay & Modals controller (v1.1).
  * Manages:
- * - Top status bar (coins, G/s, Fever bar, Boost button, Recipe Book, Locale, Mute, Reset)
- * - Upgrade Shop cards (live affordability & next-level preview)
- * - Recipe Book modal with real procedural Canvas dessert thumbnails
- * - Offline Earnings modal (1x & 2x rewarded boost)
- * - Discovery toast notification
+ * - Header HUD (coins, G/s, Fever bar, Branch & Stars, Boost, Recipes, Locale, BGM, SFX)
+ * - Single-line Quest Bar with instant claim
+ * - Upgrade Shop (5 upgrades incl. 5x4 Expand Tray) + Mobile bottom-sheet drawer
+ * - Prestige / Open New Branch modal with next theme preview
+ * - Save Export / Import & Settings modal + Reset confirmation
+ * - Recipe Book modal with persistent discoveries across branches
+ * - Offline Earnings modal & Discovery Toast
  */
 
 import {
@@ -47,7 +49,7 @@ export class UIOverlay {
   _cacheElements() {
     const byId = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
     this.elTitle = byId('ui-title');
-    this.elSubtitle = byId('ui-subtitle');
+    this.elBranchBadge = byId('ui-branch-badge');
     this.elCoins = byId('ui-coins');
     this.elRate = byId('ui-rate');
     this.elFeverFill = byId('ui-fever-fill');
@@ -57,22 +59,64 @@ export class UIOverlay {
     this.elShopTitle = byId('ui-shop-title');
     this.elUpgradesList = byId('ui-upgrades-list');
 
+    // Quest bar
+    this.elQuestBar = byId('quest-bar');
+    this.elQuestText = byId('quest-text');
+    this.elQuestProgress = byId('quest-progress');
+    this.btnQuestClaim = /** @type {HTMLButtonElement} */ (byId('btn-quest-claim'));
+
+    // Header actions
     this.btnBoost = /** @type {HTMLButtonElement} */ (byId('btn-boost'));
     this.btnRecipes = /** @type {HTMLButtonElement} */ (byId('btn-recipes'));
     this.btnLang = /** @type {HTMLButtonElement} */ (byId('btn-lang'));
+    this.btnBgm = /** @type {HTMLButtonElement} */ (byId('btn-bgm'));
     this.btnMute = /** @type {HTMLButtonElement} */ (byId('btn-mute'));
-    this.btnReset = /** @type {HTMLButtonElement} */ (byId('btn-reset'));
 
+    // Side panel & Mobile drawer
+    this.sidePanel = byId('side-panel');
+    this.drawerBackdrop = byId('drawer-backdrop');
+    this.btnDrawerClose = /** @type {HTMLButtonElement} */ (byId('btn-drawer-close'));
+    this.btnPrestige = /** @type {HTMLButtonElement} */ (byId('btn-prestige'));
+    this.btnData = /** @type {HTMLButtonElement} */ (byId('btn-data'));
+
+    // Mobile bottom dock
+    this.btnMobileUpgrades = /** @type {HTMLButtonElement} */ (byId('btn-mobile-upgrades'));
+    this.elMobileUpgradeBadge = byId('mobile-upgrade-badge');
+    this.btnMobileBranch = /** @type {HTMLButtonElement} */ (byId('btn-mobile-branch'));
+    this.btnMobileData = /** @type {HTMLButtonElement} */ (byId('btn-mobile-data'));
+
+    // Discovery Toast
     this.toastDiscovery = byId('toast-discovery');
     this.toastTitle = byId('toast-discovery-title');
     this.toastName = byId('toast-discovery-name');
     this.toastCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('toast-discovery-canvas'));
 
+    // Recipe Book modal
     this.modalRecipes = byId('modal-recipes');
     this.modalRecipesTitle = byId('modal-recipes-title');
     this.recipesGrid = byId('recipes-grid');
     this.btnRecipesClose = /** @type {HTMLButtonElement} */ (byId('btn-recipes-close'));
 
+    // Prestige modal
+    this.modalPrestige = byId('modal-prestige');
+    this.prestigeTitle = byId('prestige-title');
+    this.prestigeDesc = byId('prestige-desc');
+    this.prestigeGain = byId('prestige-gain');
+    this.prestigeSwatch = byId('prestige-swatch');
+    this.btnPrestigeCancel = /** @type {HTMLButtonElement} */ (byId('btn-prestige-cancel'));
+    this.btnPrestigeConfirm = /** @type {HTMLButtonElement} */ (byId('btn-prestige-confirm'));
+
+    // Save Export/Import & Settings modal
+    this.modalData = byId('modal-data');
+    this.dataTitle = byId('data-title');
+    this.btnDataClose = /** @type {HTMLButtonElement} */ (byId('btn-data-close'));
+    this.btnExportSave = /** @type {HTMLButtonElement} */ (byId('btn-export-save'));
+    this.inputImportSave = /** @type {HTMLTextAreaElement} */ (document.getElementById('input-import-save'));
+    this.btnImportSave = /** @type {HTMLButtonElement} */ (byId('btn-import-save'));
+    this.elDataStatus = byId('data-status');
+    this.btnOpenReset = /** @type {HTMLButtonElement} */ (byId('btn-open-reset'));
+
+    // Offline modal
     this.modalOffline = byId('modal-offline');
     this.offlineTitle = byId('offline-title');
     this.offlineDesc = byId('offline-desc');
@@ -80,6 +124,7 @@ export class UIOverlay {
     this.btnOfflineCollect = /** @type {HTMLButtonElement} */ (byId('btn-offline-collect'));
     this.btnOfflineDouble = /** @type {HTMLButtonElement} */ (byId('btn-offline-double'));
 
+    // Reset Confirm modal
     this.modalReset = byId('modal-reset');
     this.resetTitle = byId('reset-title');
     this.resetDesc = byId('reset-desc');
@@ -135,6 +180,18 @@ export class UIOverlay {
   }
 
   _bindInteractions() {
+    // Quest claim
+    this.btnQuestClaim.addEventListener('click', () => {
+      this.sound.unlock();
+      const res = this.engine.claimCurrentQuest();
+      if (res.claimed) {
+        this.sound.playQuestClaim();
+        this.saveManager.saveNow();
+        this.updateHUD();
+      }
+    });
+
+    // 2x Boost
     this.btnBoost.addEventListener('click', async () => {
       this.sound.unlock();
       if (this.engine.state.boostRemainingSec > 0 || this.engine.state.boostCooldownSec > 0) return;
@@ -148,12 +205,14 @@ export class UIOverlay {
       }
     });
 
+    // Recipe Book
     this.btnRecipes.addEventListener('click', () => {
       this.sound.unlock();
       this.openRecipeBook();
     });
     this.btnRecipesClose.addEventListener('click', () => this.closeModal(this.modalRecipes));
 
+    // Language toggle
     this.btnLang.addEventListener('click', () => {
       this.sound.unlock();
       const next = this.engine.state.locale === 'zh' ? 'en' : 'zh';
@@ -161,6 +220,16 @@ export class UIOverlay {
       this.saveManager.saveNow();
     });
 
+    // BGM toggle
+    this.btnBgm.addEventListener('click', () => {
+      const nextBgmMuted = !this.engine.state.bgmMuted;
+      this.engine.setBgmMuted(nextBgmMuted);
+      this.sound.setBgmMuted(nextBgmMuted);
+      this.saveManager.saveNow();
+      this.updateHUD();
+    });
+
+    // SFX Mute toggle
     this.btnMute.addEventListener('click', () => {
       const nextMuted = !this.engine.state.muted;
       this.engine.setMuted(nextMuted);
@@ -170,10 +239,105 @@ export class UIOverlay {
       this.updateHUD();
     });
 
-    this.btnReset.addEventListener('click', () => {
+    // Mobile Upgrade Drawer
+    const openDrawer = () => {
       this.sound.unlock();
+      this.sidePanel.classList.add('drawer-open');
+      this.drawerBackdrop.classList.remove('hidden');
+    };
+    const closeDrawer = () => {
+      this.sidePanel.classList.remove('drawer-open');
+      this.drawerBackdrop.classList.add('hidden');
+    };
+    this.btnMobileUpgrades.addEventListener('click', openDrawer);
+    this.btnDrawerClose.addEventListener('click', closeDrawer);
+    this.drawerBackdrop.addEventListener('click', closeDrawer);
+
+    // Prestige / New Branch modal
+    const openPrestigeModal = () => {
+      this.sound.unlock();
+      const preview = this.engine.getPrestigePreview();
+      if (!preview.canPrestige) {
+        this.sound.playError();
+        return;
+      }
+      closeDrawer();
+      const loc = this.engine.state.locale;
+      const themeName = loc === 'zh' ? preview.nextTheme.zh : preview.nextTheme.en;
+      this.prestigeTitle.textContent = `🌟 ${t(loc, 'prestigeTitle', { n: preview.nextBranchNumber })}`;
+      this.prestigeDesc.textContent = t(loc, 'prestigeDesc', { theme: themeName });
+      this.prestigeGain.textContent = t(loc, 'prestigeGain', {
+        stars: preview.starsToGain,
+        mult: preview.nextStarMult.toFixed(1),
+      });
+      this.prestigeSwatch.style.background = `linear-gradient(135deg, ${preview.nextTheme.awning} 0%, ${preview.nextTheme.bgBot} 100%)`;
+      this.btnPrestigeCancel.textContent = t(loc, 'cancel');
+      this.btnPrestigeConfirm.textContent = t(loc, 'prestigeConfirm');
+      this.openModal(this.modalPrestige);
+    };
+    this.btnPrestige.addEventListener('click', openPrestigeModal);
+    this.btnMobileBranch.addEventListener('click', openPrestigeModal);
+    this.btnPrestigeCancel.addEventListener('click', () => this.closeModal(this.modalPrestige));
+    this.btnPrestigeConfirm.addEventListener('click', () => {
+      const res = this.engine.openNewBranch();
+      if (res.success) {
+        this.sound.playPrestige();
+        this.adapter.happyTime();
+        this.saveManager.saveNow();
+        this.closeModal(this.modalPrestige);
+        this.updateHUD();
+      }
+    });
+
+    // Save Export / Import & Settings modal
+    const openDataModal = () => {
+      this.sound.unlock();
+      closeDrawer();
+      this.elDataStatus.textContent = '';
+      this.elDataStatus.className = 'data-status';
+      this.inputImportSave.value = '';
+      this.openModal(this.modalData);
+    };
+    this.btnData.addEventListener('click', openDataModal);
+    this.btnMobileData.addEventListener('click', openDataModal);
+    this.btnDataClose.addEventListener('click', () => this.closeModal(this.modalData));
+
+    this.btnExportSave.addEventListener('click', async () => {
+      const code = this.engine.exportSaveCode();
+      this.inputImportSave.value = code;
+      this.inputImportSave.select();
+      try {
+        await navigator.clipboard.writeText(code);
+      } catch {
+        // Fallback: text stays selected in textarea for easy Ctrl+C
+      }
+      this.elDataStatus.textContent = t(this.engine.state.locale, 'exportCopied');
+      this.elDataStatus.className = 'data-status ok';
+    });
+
+    this.btnImportSave.addEventListener('click', () => {
+      const ok = this.engine.importSaveCode(this.inputImportSave.value);
+      const loc = this.engine.state.locale;
+      if (ok) {
+        this.sound.playUpgrade();
+        this.saveManager.saveNow();
+        this.refreshTexts();
+        this.updateHUD();
+        this.elDataStatus.textContent = t(loc, 'importSuccess');
+        this.elDataStatus.className = 'data-status ok';
+      } else {
+        this.sound.playError();
+        this.elDataStatus.textContent = t(loc, 'importFailed');
+        this.elDataStatus.className = 'data-status err';
+      }
+    });
+
+    this.btnOpenReset.addEventListener('click', () => {
+      this.closeModal(this.modalData);
       this.openModal(this.modalReset);
     });
+
+    // Reset confirm
     this.btnResetCancel.addEventListener('click', () => this.closeModal(this.modalReset));
     this.btnResetConfirm.addEventListener('click', () => {
       this.engine.reset();
@@ -182,6 +346,7 @@ export class UIOverlay {
       this.updateHUD();
     });
 
+    // Offline modal
     this.btnOfflineCollect.addEventListener('click', () => {
       this.sound.unlock();
       this.engine.claimOfflineEarnings(false);
@@ -201,8 +366,8 @@ export class UIOverlay {
       this.updateHUD();
     });
 
-    // Click backdrop to close modals (except offline earnings)
-    for (const modal of [this.modalRecipes, this.modalReset]) {
+    // Backdrop click closes non-critical modals
+    for (const modal of [this.modalRecipes, this.modalReset, this.modalPrestige, this.modalData]) {
       modal.addEventListener('click', (e) => {
         if (e.target === modal) this.closeModal(modal);
       });
@@ -253,7 +418,6 @@ export class UIOverlay {
   }
 
   /**
-   * Show offline earnings dialog if away long enough.
    * @param {{ elapsedSec: number, baseCoins: number, doubledCoins: number, shouldShowModal: boolean }} summary
    */
   showOfflineModal(summary) {
@@ -271,12 +435,13 @@ export class UIOverlay {
 
   openRecipeBook() {
     const loc = this.engine.state.locale;
-    this.modalRecipesTitle.textContent = `📖 ${t(loc, 'recipeBook')} (${this.engine.state.highestTier}/${DESSERTS.length})`;
+    const maxDisc = this.engine.state.discoveredHighestTier;
+    this.modalRecipesTitle.textContent = `📖 ${t(loc, 'recipeBook')} (${maxDisc}/${DESSERTS.length})`;
     this.btnRecipesClose.textContent = t(loc, 'close');
     this.recipesGrid.innerHTML = '';
 
     for (const d of DESSERTS) {
-      const unlocked = d.tier <= this.engine.state.highestTier;
+      const unlocked = d.tier <= maxDisc;
       const itemEl = document.createElement('div');
       itemEl.className = `recipe-item ${unlocked ? 'unlocked' : 'locked'}`;
 
@@ -332,32 +497,47 @@ export class UIOverlay {
     const loc = this.engine.state.locale;
     document.title = `${t(loc, 'gameTitle')} — ${t(loc, 'subtitle')}`;
     this.elTitle.textContent = `🐱 ${t(loc, 'gameTitle')}`;
-    this.elSubtitle.textContent = t(loc, 'subtitle');
     this.elShopTitle.textContent = `🏪 ${t(loc, 'shopTitle')}`;
     this.btnRecipes.textContent = `📖 ${t(loc, 'recipeBook')}`;
     this.btnLang.textContent = loc === 'zh' ? 'EN' : '中文';
-    this.btnReset.textContent = `↺ ${t(loc, 'resetSave')}`;
+    this.btnData.textContent = `⚙ ${t(loc, 'dataTitle')}`;
+
+    this.dataTitle.textContent = `⚙ ${t(loc, 'dataTitle')}`;
+    this.btnDataClose.textContent = t(loc, 'close');
+    this.btnExportSave.textContent = `📋 ${t(loc, 'exportSave')}`;
+    this.btnImportSave.textContent = `📥 ${t(loc, 'importSave')}`;
+    this.inputImportSave.placeholder = t(loc, 'importPlaceholder');
+    this.btnOpenReset.textContent = `↺ ${t(loc, 'resetSave')}`;
 
     this.resetTitle.textContent = t(loc, 'resetConfirmTitle');
     this.resetDesc.textContent = t(loc, 'resetConfirmDesc');
     this.btnResetCancel.textContent = t(loc, 'cancel');
     this.btnResetConfirm.textContent = t(loc, 'confirmReset');
+
+    // Mobile dock labels
+    const mobUpgLabel = this.btnMobileUpgrades.querySelector('.dock-label');
+    if (mobUpgLabel) mobUpgLabel.textContent = t(loc, 'mobileUpgrades');
+    const mobBranchLabel = this.btnMobileBranch.querySelector('.dock-label');
+    if (mobBranchLabel) mobBranchLabel.textContent = t(loc, 'mobileBranch');
+    const mobDataLabel = this.btnMobileData.querySelector('.dock-label');
+    if (mobDataLabel) mobDataLabel.textContent = t(loc, 'mobileMore');
   }
 
-  /**
-   * Update live numeric HUD counters and upgrade button states.
-   */
   updateHUD() {
     const st = this.engine.state;
     const loc = st.locale;
+    const theme = this.engine.getActiveTheme();
 
+    this.elBranchBadge.textContent = `${t(loc, 'branchLabel', { n: st.branchCount })} · ${loc === 'zh' ? theme.zh : theme.en} · ★${st.prestigeStars}`;
     this.elCoins.textContent = formatCoins(st.coins);
     this.elRate.textContent = `+${formatCoins(this.engine.getLiveIncomePerSec())}${t(loc, 'perSec')}`;
-    this.elOrdersStat.textContent = `${t(loc, 'ordersDone')}: ${st.ordersCompleted}`;
-    this.elDiscoveredStat.textContent = `${t(loc, 'discovered')}: ${st.highestTier}/${DESSERTS.length}`;
+    this.elOrdersStat.textContent = `${t(loc, 'ordersDone')}: ${st.totalOrdersCompleted}`;
+    this.elDiscoveredStat.textContent = `${t(loc, 'discovered')}: ${st.discoveredHighestTier}/${DESSERTS.length}`;
     this.btnMute.textContent = st.muted ? '🔇' : '🔊';
+    this.btnBgm.textContent = st.bgmMuted ? '♪✕' : '🎵';
+    this.btnBgm.classList.toggle('muted-pill', st.bgmMuted);
 
-    // Fever progress bar
+    // Fever bar
     if (st.feverRemainingSec > 0) {
       const pct = Math.min(100, (st.feverRemainingSec / 20) * 100);
       this.elFeverFill.style.width = `${pct}%`;
@@ -370,7 +550,7 @@ export class UIOverlay {
       this.elFeverLabel.textContent = `${t(loc, 'fever')} ${Math.floor(pct)}%`;
     }
 
-    // 2x Boost button state
+    // 2x Boost button
     if (st.boostRemainingSec > 0) {
       this.btnBoost.disabled = true;
       this.btnBoost.className = 'pill-btn boost-btn active';
@@ -385,6 +565,31 @@ export class UIOverlay {
       this.btnBoost.textContent = `⚡ ${t(loc, 'boostReady')}`;
     }
 
+    // Single-line Quest bar
+    const q = this.engine.getCurrentQuest();
+    this.elQuestText.textContent = `🎯 ${loc === 'zh' ? q.zh : q.en}`;
+    this.elQuestProgress.textContent = `${q.progress}/${q.target}`;
+    this.elQuestBar.classList.toggle('ready', q.completed);
+    this.btnQuestClaim.disabled = !q.completed;
+    this.btnQuestClaim.innerHTML = q.completed
+      ? `${t(loc, 'claim')} <span class="coin-badge sm" aria-hidden="true">G</span>${formatCoins(q.reward)}`
+      : `<span class="coin-badge sm" aria-hidden="true">G</span>${formatCoins(q.reward)}`;
+
+    // Prestige / New Branch button
+    const prestige = this.engine.getPrestigePreview();
+    this.btnPrestige.disabled = !prestige.canPrestige;
+    this.btnPrestige.classList.toggle('ready', prestige.canPrestige);
+    this.btnPrestige.textContent = prestige.canPrestige
+      ? `🌟 ${t(loc, 'branchBtn')} (+${prestige.starsToGain} ★)`
+      : `🔒 ${t(loc, 'branchLocked', { n: prestige.nextBranchNumber })}`;
+    this.btnMobileBranch.classList.toggle('ready', prestige.canPrestige);
+    this.btnMobileBranch.disabled = !prestige.canPrestige;
+
+    // Mobile Upgrade affordable badge
+    const affordableCount = this.engine.getAffordableUpgradeCount();
+    this.elMobileUpgradeBadge.textContent = String(affordableCount);
+    this.elMobileUpgradeBadge.classList.toggle('hidden', affordableCount === 0);
+
     // Upgrade cards
     for (const key of UPGRADE_KEYS) {
       const def = UPGRADES[key];
@@ -398,7 +603,6 @@ export class UIOverlay {
       els.desc.textContent = t(loc, `upgrades.${key}.desc`);
       els.level.textContent = `Lv.${level}/${def.maxLevel}`;
 
-      // Current effect label
       if (key === 'ovenSpeed') {
         els.effect.textContent = t(loc, 'upgrades.ovenSpeed.effect', { v: getOvenIntervalSec(level) });
       } else if (key === 'baseTier') {
@@ -409,6 +613,8 @@ export class UIOverlay {
           : t(loc, 'upgrades.autoMerge.effect', { v: getAutoMergeIntervalSec(level) });
       } else if (key === 'profitMult') {
         els.effect.textContent = t(loc, 'upgrades.profitMult.effect', { v: getProfitMultiplier(level).toFixed(2) });
+      } else if (key === 'expandBoard') {
+        els.effect.textContent = t(loc, 'upgrades.expandBoard.effect', { v: this.engine.getBoardSize() });
       }
 
       if (isMax) {

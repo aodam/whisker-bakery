@@ -29,7 +29,8 @@
 
     const summaryEl = document.getElementById('summary');
     summaryEl.className = 'summary ' + (failed === 0 ? 'pass' : 'fail');
-    summaryEl.textContent = `${passed} / ${results.length} tests passed (${failed} failed)`;
+    const simNote = results._simMinutesToLv9 ? ` | Sim to Lv.9: ${results._simMinutesToLv9} min` : '';
+    summaryEl.textContent = `${passed} / ${results.length} tests passed (${failed} failed)${simNote}`;
 
     const listEl = document.getElementById('list');
     for (const r of results) {

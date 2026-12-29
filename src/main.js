@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Main entry point for Whisker Bakery: Merge & Idle.
+ * Main entry point for Whisker Bakery: Merge & Idle (v1.1).
  */
 
 import { GameEngine } from './core/GameEngine.js';
@@ -21,6 +21,7 @@ async function bootstrap() {
 
   const sound = new SoundSynth();
   sound.setMuted(engine.state.muted);
+  sound.setBgmMuted(engine.state.bgmMuted);
 
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game-canvas'));
   const stageWrap = /** @type {HTMLElement} */ (document.getElementById('stage-wrap'));
@@ -28,7 +29,6 @@ async function bootstrap() {
   new InputController(canvas, engine, renderer, sound);
   const ui = new UIOverlay(engine, adapter, sound, saveManager);
 
-  // Sync canvas dimensions to container cleanly on resize / orientation change
   const syncSize = () => {
     const rect = stageWrap.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
@@ -42,7 +42,6 @@ async function bootstrap() {
     window.addEventListener('resize', syncSize);
   }
 
-  // Handle tab visibility changes (auto-mute, auto-save, offline catch-up)
   let paused = false;
   adapter.onVisibilityChange((hidden) => {
     paused = hidden;
@@ -61,7 +60,6 @@ async function bootstrap() {
     }
   });
 
-  // Check offline earnings on initial load from an existing save
   if (hadSave) {
     const offline = engine.calculateOfflineEarnings();
     if (offline.shouldShowModal) {
@@ -73,10 +71,8 @@ async function bootstrap() {
 
   adapter.gameplayStart();
 
-  // Expose debug handle for automated QA verification
-  /** @type {any} */ (window).__WHISKER_BAKERY__ = { engine, renderer, ui, adapter, saveManager };
+  /** @type {any} */ (window).__WHISKER_BAKERY__ = { engine, renderer, ui, adapter, saveManager, sound };
 
-  // Main animation & simulation loop
   let lastFrameMs = performance.now();
   let hudAccumulator = 0;
 

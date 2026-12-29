@@ -27,6 +27,7 @@
 2. 关键配置项：
    - **Title**：`Whisker Bakery: Merge & Idle`
    - **Kind of project**：选择 **HTML**
+   - **Cover Image**：直接上传已为你准备好的高颜值无字封面图 `F:\NewGame\assets\cover-itch.jpg`（4:3 横版，完美适配 itch.io / CrazyGames）
    - **Uploads**：上传 `F:\NewGame\dist\whisker-bakery-itch.zip`，并勾选 **"This file will be played in the browser"**
    - **Embed options**：
      - 推荐勾选 **Embed in page**，视口尺寸建议 `1080 × 720`（或勾选 **Mobile friendly** + **Fullscreen button**）

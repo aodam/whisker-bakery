@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Procedural cozy vector art drawn directly onto Canvas 2D.
- * Zero external image assets required: sharp at any DPR, tiny bundle, 0 copyright risk.
+ * Procedural cozy vector art drawn directly onto Canvas 2D (v1.1).
+ * Includes 12 desserts, 5 cats (+ VIP crown), Mystery Gift Box, hearts & stars.
  */
 
 import { CAT_VARIANTS, getDessert } from '../core/config.js';
@@ -24,6 +24,118 @@ export function roundRectPath(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, rad);
   ctx.arcTo(x, y, x + w, y, rad);
   ctx.closePath();
+}
+
+/**
+ * Draw a cute heart particle.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} size
+ * @param {string} fill
+ */
+export function drawHeart(ctx, cx, cy, size, fill) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.45);
+  ctx.bezierCurveTo(-size * 0.9, -size * 0.15, -size * 0.55, -size * 0.95, 0, -size * 0.35);
+  ctx.bezierCurveTo(size * 0.55, -size * 0.95, size * 0.9, -size * 0.15, 0, size * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draw a 5-point star.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} r
+ * @param {string} fill
+ * @param {string} stroke
+ */
+export function drawStar(ctx, cx, cy, r, fill, stroke) {
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.46;
+    const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+    const x = cx + Math.cos(ang) * rad;
+    const y = cy + Math.sin(ang) * rad;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = Math.max(1.2, r * 0.14);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Draw a glowing, wiggling Mystery Gift Box on the bakery tray.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} r
+ * @param {number} time
+ */
+export function drawGiftBox(ctx, cx, cy, r, time) {
+  const wobble = Math.sin(time * 6) * 0.09;
+  const pulse = 1 + Math.sin(time * 4.5) * 0.06;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(wobble);
+  ctx.scale(pulse, pulse);
+
+  // Soft golden aura
+  const aura = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r * 0.98);
+  aura.addColorStop(0, 'rgba(255, 209, 102, 0.55)');
+  aura.addColorStop(1, 'rgba(255, 209, 102, 0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
+  ctx.fill();
+
+  const outline = '#5C3D2E';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = Math.max(1.8, r * 0.07);
+  ctx.lineJoin = 'round';
+
+  // Box body
+  roundRectPath(ctx, -r * 0.54, -r * 0.24, r * 1.08, r * 0.8, r * 0.14);
+  ctx.fillStyle = '#FF8FA3';
+  ctx.fill();
+  ctx.stroke();
+
+  // Lid
+  roundRectPath(ctx, -r * 0.62, -r * 0.44, r * 1.24, r * 0.28, r * 0.1);
+  ctx.fillStyle = '#FF758F';
+  ctx.fill();
+  ctx.stroke();
+
+  // Vertical golden ribbon
+  ctx.fillStyle = '#FFD166';
+  ctx.fillRect(-r * 0.13, -r * 0.44, r * 0.26, r * 1.0);
+  ctx.strokeRect(-r * 0.13, -r * 0.44, r * 0.26, r * 1.0);
+
+  // Ribbon bow loops on top
+  ctx.fillStyle = '#FFD166';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.22, -r * 0.54, r * 0.22, r * 0.13, -0.35, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.22, -r * 0.54, r * 0.22, r * 0.13, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Center "?" sparkle
+  drawStar(ctx, r * 0.48, -r * 0.52, r * 0.16, '#FFF3B0', outline);
+
+  ctx.restore();
 }
 
 /**
@@ -59,20 +171,18 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
 
   switch (tier) {
     case 1: {
-      // Butter Dough (plump golden dough ball + tiny butter pat)
+      // Butter Dough
       ctx.fillStyle = '#F7E3B5';
       ctx.beginPath();
       ctx.ellipse(0, r * 0.1, r * 0.68, r * 0.56, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Highlight
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.beginPath();
       ctx.ellipse(-r * 0.22, -r * 0.12, r * 0.2, r * 0.1, -0.4, 0, Math.PI * 2);
       ctx.fill();
 
-      // Butter square on top
       ctx.save();
       ctx.translate(r * 0.04, -r * 0.34);
       ctx.rotate(-0.15);
@@ -92,13 +202,11 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Inner warm baked ring
       ctx.fillStyle = '#E8B36F';
       ctx.beginPath();
       ctx.arc(-r * 0.04, 0, r * 0.52, 0, Math.PI * 2);
       ctx.fill();
 
-      // Chocolate chips
       ctx.fillStyle = '#5C3118';
       const chips = [
         [-0.25, -0.22, 0.11],
@@ -124,20 +232,17 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Pink icing scallop
       ctx.fillStyle = '#FF8FA3';
       ctx.beginPath();
       ctx.arc(0, -r * 0.01, r * 0.61, 0, Math.PI * 2);
       ctx.fill();
 
-      // Center hole
       ctx.fillStyle = '#FFF5E8';
       ctx.beginPath();
       ctx.arc(0, r * 0.04, r * 0.24, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Sprinkles
       const spr = [
         [-0.38, -0.12, '#FFF3B0', 0.4],
         [0.36, -0.14, '#A8E6CF', -0.5],
@@ -149,7 +254,7 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       for (const [dx, dy, col, ang] of spr) {
         ctx.save();
         ctx.translate(r * dx, r * dy);
-        ctx.rotate(ang);
+        ctx.rotate(/** @type {number} */ (ang));
         ctx.strokeStyle = /** @type {string} */ (col);
         ctx.beginPath();
         ctx.moveTo(-r * 0.08, 0);
@@ -162,7 +267,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
 
     case 4: {
       // Vanilla Berry Cupcake
-      // Paper liner
       ctx.fillStyle = '#F4A261';
       ctx.beginPath();
       ctx.moveTo(-r * 0.48, r * 0.06);
@@ -173,7 +277,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Pleat lines
       ctx.strokeStyle = 'rgba(92,61,46,0.35)';
       ctx.beginPath();
       ctx.moveTo(-r * 0.16, r * 0.12);
@@ -183,7 +286,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.stroke();
       ctx.strokeStyle = outline;
 
-      // Cream frosting swirl
       ctx.fillStyle = '#FFF8F0';
       ctx.beginPath();
       ctx.ellipse(0, 0, r * 0.6, r * 0.32, 0, 0, Math.PI * 2);
@@ -196,7 +298,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Cherry on top
       ctx.fillStyle = '#E63946';
       ctx.beginPath();
       ctx.arc(0, -r * 0.48, r * 0.18, 0, Math.PI * 2);
@@ -217,14 +318,12 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Cute blush cheeks on mochi
       ctx.fillStyle = 'rgba(255, 143, 163, 0.45)';
       ctx.beginPath();
       ctx.ellipse(-r * 0.34, r * 0.24, r * 0.12, r * 0.07, 0, 0, Math.PI * 2);
       ctx.ellipse(r * 0.34, r * 0.24, r * 0.12, r * 0.07, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Strawberry tucked on top
       ctx.fillStyle = '#E63946';
       ctx.beginPath();
       ctx.moveTo(0, -r * 0.6);
@@ -234,7 +333,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Mint leaf
       ctx.fillStyle = '#52B788';
       ctx.beginPath();
       ctx.ellipse(r * 0.2, -r * 0.44, r * 0.16, r * 0.08, -0.5, 0, Math.PI * 2);
@@ -251,13 +349,11 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Cream face
       ctx.fillStyle = '#F7FDE8';
       ctx.beginPath();
       ctx.ellipse(0, r * 0.06, r * 0.52, r * 0.43, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Green spiral
       ctx.strokeStyle = '#5B8E1D';
       ctx.lineWidth = Math.max(2.5, r * 0.12);
       ctx.beginPath();
@@ -270,7 +366,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       }
       ctx.stroke();
 
-      // Little cream dollop + red bean on top
       ctx.lineWidth = lw;
       ctx.strokeStyle = outline;
       ctx.fillStyle = '#FFFDF7';
@@ -293,7 +388,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Glossy caramel sauce cap with drips
       ctx.fillStyle = '#8D3B12';
       ctx.beginPath();
       ctx.moveTo(-r * 0.44, -r * 0.34);
@@ -306,7 +400,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Shine
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
       ctx.beginPath();
       ctx.ellipse(-r * 0.18, -r * 0.28, r * 0.14, r * 0.05, -0.2, 0, Math.PI * 2);
@@ -316,7 +409,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
 
     case 8: {
       // Blueberry Cheese Tart
-      // Crust shell
       ctx.fillStyle = '#E5B26B';
       ctx.beginPath();
       ctx.moveTo(-r * 0.66, r * 0.05);
@@ -327,14 +419,12 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Cream cheese filling
       ctx.fillStyle = '#FFF9EC';
       ctx.beginPath();
       ctx.ellipse(0, r * 0.04, r * 0.62, r * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Blueberries cluster
       const berries = [[-0.26, -0.08], [0.26, -0.08], [0, -0.24], [-0.14, 0.05], [0.14, 0.05]];
       for (const [bx, by] of berries) {
         ctx.fillStyle = '#5E60CE';
@@ -351,23 +441,20 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
     }
 
     case 9: {
-      // Stacked Pastel Macaron Tower (3 macarons)
+      // Stacked Pastel Macaron Tower
       const layers = [
         { y: 0.34, col: '#A9DEF9', cream: '#FFFDF7' },
         { y: -0.02, col: '#FFD6A5', cream: '#FFFDF7' },
         { y: -0.38, col: '#FF99C8', cream: '#FFFDF7' },
       ];
       for (const l of layers) {
-        // Bottom shell
         ctx.fillStyle = l.col;
         roundRectPath(ctx, -r * 0.54, r * (l.y + 0.06), r * 1.08, r * 0.18, r * 0.09);
         ctx.fill();
         ctx.stroke();
-        // Cream filling
         ctx.fillStyle = l.cream;
         roundRectPath(ctx, -r * 0.48, r * (l.y - 0.02), r * 0.96, r * 0.1, r * 0.05);
         ctx.fill();
-        // Top dome
         ctx.fillStyle = l.col;
         ctx.beginPath();
         ctx.ellipse(0, r * (l.y - 0.06), r * 0.54, r * 0.16, 0, Math.PI, Math.PI * 2);
@@ -379,7 +466,7 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
     }
 
     case 10: {
-      // Golden Butter Croissant with sparkle
+      // Golden Butter Croissant
       ctx.fillStyle = '#F4A261';
       ctx.beginPath();
       ctx.ellipse(-r * 0.42, r * 0.24, r * 0.24, r * 0.18, -0.5, 0, Math.PI * 2);
@@ -400,7 +487,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Glaze highlight
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
       ctx.beginPath();
       ctx.ellipse(-r * 0.06, -r * 0.2, r * 0.14, r * 0.07, -0.2, 0, Math.PI * 2);
@@ -418,11 +504,9 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
         ctx.fillStyle = stripes[i];
         ctx.fillRect(-r * 0.56, topY + i * bandH, r * 1.12, bandH + 1);
       }
-      // Outline cake rectangle
       roundRectPath(ctx, -r * 0.56, topY, r * 1.12, sliceH, r * 0.1);
       ctx.stroke();
 
-      // Whipped cream top + gold star
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.ellipse(0, topY, r * 0.58, r * 0.16, 0, 0, Math.PI * 2);
@@ -435,34 +519,29 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
 
     case 12:
     default: {
-      // Royal Crown Cake (Tier 12 Masterpiece!)
-      // Subtle animated golden aura
+      // Royal Crown Cake
       const pulse = 1 + Math.sin(time * 4) * 0.06;
       const grad = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 0.95 * pulse);
-      grad.addColorStop(0, 'rgba(255, 215, 0, 0.45)');
+      grad.addColorStop(0, 'rgba(255, 215, 0, 0.48)');
       grad.addColorStop(1, 'rgba(255, 215, 0, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.95 * pulse, 0, Math.PI * 2);
       ctx.fill();
 
-      // Bottom tier
       ctx.fillStyle = '#FFF5F8';
       roundRectPath(ctx, -r * 0.62, r * 0.06, r * 1.24, r * 0.52, r * 0.12);
       ctx.fill();
       ctx.stroke();
 
-      // Pink ribbon band
       ctx.fillStyle = '#FF5C8A';
       ctx.fillRect(-r * 0.6, r * 0.24, r * 1.2, r * 0.16);
 
-      // Top tier
       ctx.fillStyle = '#FFF9EC';
       roundRectPath(ctx, -r * 0.44, -r * 0.28, r * 0.88, r * 0.36, r * 0.1);
       ctx.fill();
       ctx.stroke();
 
-      // Golden Crown on top!
       ctx.fillStyle = '#FFD700';
       ctx.beginPath();
       ctx.moveTo(-r * 0.3, -r * 0.28);
@@ -476,7 +555,6 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
       ctx.fill();
       ctx.stroke();
 
-      // Ruby gem in crown
       ctx.fillStyle = '#E63946';
       ctx.beginPath();
       ctx.arc(0, -r * 0.42, r * 0.09, 0, Math.PI * 2);
@@ -485,7 +563,18 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
     }
   }
 
-  // Tier badge pill in bottom-right corner
+  // Subtle twinkle for high-tier desserts (Lv.9+)
+  if (!silhouette && tier >= 9 && time > 0) {
+    const sp = 0.5 + 0.5 * Math.sin(time * 5 + tier);
+    if (sp > 0.35) {
+      ctx.save();
+      ctx.globalAlpha = sp * 0.85;
+      drawStar(ctx, -r * 0.52, -r * 0.5, r * 0.13, '#FFF9C4', '#D98C00');
+      ctx.restore();
+    }
+  }
+
+  // Tier badge pill
   if (showBadge && !silhouette) {
     const dessert = getDessert(tier);
     const bx = r * 0.58;
@@ -510,36 +599,7 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
 }
 
 /**
- * Draw a 5-point star.
- * @param {CanvasRenderingContext2D} ctx
- * @param {number} cx
- * @param {number} cy
- * @param {number} r
- * @param {string} fill
- * @param {string} stroke
- */
-export function drawStar(ctx, cx, cy, r, fill, stroke) {
-  ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const rad = i % 2 === 0 ? r : r * 0.46;
-    const ang = -Math.PI / 2 + (i * Math.PI) / 5;
-    const x = cx + Math.cos(ang) * rad;
-    const y = cy + Math.sin(ang) * rad;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = Math.max(1.2, r * 0.14);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/**
- * Draw an adorable cat customer bust with blinking animation and happy state.
+ * Draw an adorable cat customer bust with blinking animation, happy state, and optional VIP crown.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} variantId
  * @param {number} cx
@@ -547,14 +607,25 @@ export function drawStar(ctx, cx, cy, r, fill, stroke) {
  * @param {number} r
  * @param {number} time
  * @param {boolean} excited
+ * @param {boolean} [isVip]
  */
-export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
+export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip = false) {
   const cat = CAT_VARIANTS[variantId % CAT_VARIANTS.length];
   const bob = Math.sin(time * (excited ? 9 : 3) + variantId) * r * (excited ? 0.08 : 0.03);
   const blinking = !excited && Math.sin(time * 1.7 + variantId * 2.1) > 0.96;
 
   ctx.save();
   ctx.translate(cx, cy + bob);
+
+  if (isVip) {
+    const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.15);
+    aura.addColorStop(0, 'rgba(255, 215, 0, 0.45)');
+    aura.addColorStop(1, 'rgba(255, 215, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const outline = '#4A2C1D';
   ctx.strokeStyle = outline;
@@ -564,7 +635,6 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
 
   // Ears
   ctx.fillStyle = cat.ear;
-  // Left ear
   ctx.beginPath();
   ctx.moveTo(-r * 0.68, -r * 0.25);
   ctx.lineTo(-r * 0.56, -r * 0.88);
@@ -572,7 +642,7 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Right ear
+
   ctx.beginPath();
   ctx.moveTo(r * 0.68, -r * 0.25);
   ctx.lineTo(r * 0.56, -r * 0.88);
@@ -581,7 +651,6 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
   ctx.fill();
   ctx.stroke();
 
-  // Inner pink ears
   ctx.fillStyle = '#FFB3C1';
   ctx.beginPath();
   ctx.moveTo(-r * 0.55, -r * 0.34);
@@ -591,7 +660,6 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
   ctx.moveTo(r * 0.55, -r * 0.34);
   ctx.lineTo(r * 0.5, -r * 0.7);
   ctx.lineTo(r * 0.24, -r * 0.5);
-  ctx.closePath();
   ctx.fill();
 
   // Head
@@ -601,15 +669,29 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
   ctx.fill();
   ctx.stroke();
 
-  // Forehead stripes / patch
   ctx.fillStyle = cat.stripe;
   ctx.beginPath();
   ctx.ellipse(0, -r * 0.42, r * 0.16, r * 0.12, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // VIP Crown
+  if (isVip) {
+    ctx.fillStyle = '#FFD700';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.32, -r * 0.56);
+    ctx.lineTo(-r * 0.38, -r * 0.96);
+    ctx.lineTo(-r * 0.14, -r * 0.74);
+    ctx.lineTo(0, -r * 1.05);
+    ctx.lineTo(r * 0.14, -r * 0.74);
+    ctx.lineTo(r * 0.38, -r * 0.96);
+    ctx.lineTo(r * 0.32, -r * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // Eyes
   if (excited) {
-    // Happy ^_^ eyes
     ctx.strokeStyle = outline;
     ctx.lineWidth = Math.max(2, r * 0.08);
     ctx.beginPath();
@@ -645,7 +727,7 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
   ctx.ellipse(r * 0.44, r * 0.14, r * 0.12, r * 0.07, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Nose + "w" mouth
+  // Nose & mouth
   ctx.fillStyle = '#FF758F';
   ctx.beginPath();
   ctx.moveTo(-r * 0.08, r * 0.06);
@@ -662,7 +744,7 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited) {
   ctx.stroke();
 
   // Collar + golden bell
-  ctx.fillStyle = cat.collar;
+  ctx.fillStyle = isVip ? '#FFD700' : cat.collar;
   roundRectPath(ctx, -r * 0.44, r * 0.52, r * 0.88, r * 0.18, r * 0.08);
   ctx.fill();
   ctx.stroke();

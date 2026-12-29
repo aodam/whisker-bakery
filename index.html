@@ -12,7 +12,7 @@
     <header class="hud-header">
       <div class="brand-block">
         <div id="ui-title" class="brand-title">🐱 Whisker Bakery</div>
-        <div id="ui-subtitle" class="brand-subtitle">Merge &amp; Idle</div>
+        <div id="ui-branch-badge" class="brand-subtitle">Branch #1 · Strawberry Cream Bakery · ★0</div>
       </div>
 
       <div class="currency-block">
@@ -31,19 +31,34 @@
         <button id="btn-boost" class="pill-btn boost-btn ready" type="button">⚡ 2× Boost</button>
         <button id="btn-recipes" class="pill-btn" type="button">📖 Recipes</button>
         <button id="btn-lang" class="pill-btn compact" type="button">中文</button>
+        <button id="btn-bgm" class="pill-btn compact" type="button" aria-label="Toggle Music">🎵</button>
         <button id="btn-mute" class="pill-btn compact" type="button" aria-label="Toggle Sound">🔊</button>
       </div>
     </header>
 
-    <!-- Main Play Area (Two-column on desktop, stacked on mobile) -->
+    <!-- Single-line Milestone Quest Bar -->
+    <div id="quest-bar" class="quest-bar">
+      <div class="quest-left">
+        <span id="quest-text" class="quest-text">🎯 Merge your first dessert</span>
+        <span id="quest-progress" class="quest-progress">0/1</span>
+      </div>
+      <button id="btn-quest-claim" class="quest-claim-btn" type="button" disabled>30</button>
+    </div>
+
+    <!-- Main Play Area (Two-column on desktop, single-screen zero-scroll + bottom drawer on mobile) -->
     <main class="main-layout">
       <section id="stage-wrap" class="stage-wrap">
         <canvas id="game-canvas"></canvas>
       </section>
 
-      <aside class="side-panel">
+      <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+
+      <aside id="side-panel" class="side-panel">
         <div class="panel-header">
-          <h2 id="ui-shop-title">🏪 Bakery Upgrades</h2>
+          <div class="panel-title-row">
+            <h2 id="ui-shop-title">🏪 Bakery Upgrades</h2>
+            <button id="btn-drawer-close" class="pill-btn compact mobile-only" type="button" aria-label="Close">✕</button>
+          </div>
           <div class="panel-stats">
             <span id="ui-orders-stat">Orders: 0</span>
             <span id="ui-discovered-stat">Discovered: 1/12</span>
@@ -52,11 +67,29 @@
 
         <div id="ui-upgrades-list" class="upgrades-list"></div>
 
-        <div class="panel-footer">
-          <button id="btn-reset" class="text-btn" type="button">↺ Reset</button>
+        <div class="panel-footer-actions">
+          <button id="btn-prestige" class="prestige-btn" type="button" disabled>🔒 Reach Lv.9</button>
+          <button id="btn-data" class="text-btn" type="button">⚙ Save &amp; Settings</button>
         </div>
       </aside>
     </main>
+
+    <!-- Mobile Fixed Bottom Dock (visible <= 820px) -->
+    <nav class="mobile-dock mobile-only" aria-label="Mobile Controls">
+      <button id="btn-mobile-upgrades" class="dock-btn primary" type="button">
+        <span>🏪</span>
+        <span class="dock-label">Upgrades</span>
+        <span id="mobile-upgrade-badge" class="dock-badge hidden">0</span>
+      </button>
+      <button id="btn-mobile-branch" class="dock-btn branch" type="button" disabled>
+        <span>🌟</span>
+        <span class="dock-label">Branch</span>
+      </button>
+      <button id="btn-mobile-data" class="dock-btn" type="button">
+        <span>⚙</span>
+        <span class="dock-label">Save</span>
+      </button>
+    </nav>
   </div>
 
   <!-- Discovery Celebratory Toast -->
@@ -79,13 +112,45 @@
     </div>
   </div>
 
+  <!-- Prestige / Open New Branch Modal -->
+  <div id="modal-prestige" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-center">
+      <div id="prestige-swatch" class="prestige-swatch">🌟</div>
+      <h3 id="prestige-title">Open Branch #2?</h3>
+      <p id="prestige-desc" class="modal-desc"></p>
+      <div id="prestige-gain" class="offline-amount">+2 ★</div>
+      <div class="modal-btn-row">
+        <button id="btn-prestige-cancel" class="action-btn secondary" type="button">Cancel</button>
+        <button id="btn-prestige-confirm" class="action-btn primary" type="button">Open New Branch!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save Export/Import & Settings Modal -->
+  <div id="modal-data" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="data-title">⚙ Save &amp; Settings</h3>
+        <button id="btn-data-close" class="pill-btn compact" type="button">Close</button>
+      </div>
+      <div class="data-controls">
+        <button id="btn-export-save" class="action-btn secondary" type="button">📋 Copy Save Code</button>
+        <textarea id="input-import-save" class="save-textarea" rows="3" placeholder="Paste WB2:... save code here"></textarea>
+        <button id="btn-import-save" class="action-btn primary" type="button">📥 Import Save Code</button>
+        <div id="data-status" class="data-status"></div>
+        <hr class="modal-divider" />
+        <button id="btn-open-reset" class="action-btn danger" type="button">↺ Reset Bakery</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Offline Earnings Modal -->
   <div id="modal-offline" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-center">
       <div class="modal-emoji">🐱✨</div>
       <h3 id="offline-title">Welcome Back, Chef!</h3>
       <p id="offline-desc" class="modal-desc"></p>
-      <div id="offline-amount" class="offline-amount">+0 🪙</div>
+      <div id="offline-amount" class="offline-amount">+0</div>
       <div class="modal-btn-row">
         <button id="btn-offline-collect" class="action-btn secondary" type="button">Collect</button>
         <button id="btn-offline-double" class="action-btn primary" type="button">2× Collect</button>
