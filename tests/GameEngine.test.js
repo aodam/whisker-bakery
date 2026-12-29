@@ -16,7 +16,7 @@ import {
   UPGRADES,
   getUpgradeCost,
 } from '../src/core/config.js';
-import { formatCoins, formatDuration } from '../src/core/i18n.js';
+import { MESSAGES, formatCoins, formatDuration } from '../src/core/i18n.js';
 
 /** @type {{ name: string, passed: boolean, error?: string }[]} */
 export const results = [];
@@ -844,6 +844,83 @@ export function runAllTests() {
     // All Cats +2♥ slice raises all 5 cat affinities at once!
     const spinCats = engine.spinLuckyWheel(4);
     assert(spinCats.spun === true && engine.state.catAffinity.every((pts) => pts >= 2), 'cat_love slice boosted all 5 cats');
+  });
+
+  test('Full v1 legacy save migrates cleanly into v2.6 with safe defaults for every system', () => {
+    const legacyV1 = JSON.stringify({
+      version: 1,
+      coins: 321,
+      totalEarned: 600,
+      highestTier: 3,
+      board: [{ id: 'old', tier: 3, createdAt: 1 }, ...new Array(15).fill(null)],
+      upgrades: { ovenSpeed: 1, baseTier: 0, autoMerge: 0, profitMult: 1 },
+      orders: [{ id: 'o1', catVariant: 1, targetTier: 3, baseRewardCoins: 180, arrivedAt: 1 }],
+      ordersCompleted: 4,
+      mergesCompleted: 7,
+      lastSavedAt: 20000,
+      locale: 'en',
+    });
+    const engine = new GameEngine({ now: () => 25000 });
+    assert(engine.loadSerialized(legacyV1) === true, 'v1 save loads cleanly');
+    assert(engine.state.coins === 321 && engine.state.highestTier === 3, 'core progress preserved');
+    assert(Array.isArray(engine.state.decor) && engine.state.decor.length === 0, 'decor defaults to []');
+    assert(engine.state.wheelTokens === 1 && engine.state.sfxVolume === 0.85 && engine.state.bgmVolume === 0.75, 'v2.x fields defaulted safely');
+    assert(engine.state.daily && engine.state.daily.missions.length === 3, 'daily commissions initialized');
+  });
+
+  test('Bilingual EN/ZH i18n dictionary maintains 100% key parity with zero empty strings', () => {
+    /**
+     * @param {any} obj
+     * @param {string} [prefix]
+     * @returns {string[]}
+     */
+    const flattenKeys = (obj, prefix = '') => {
+      /** @type {string[]} */
+      let keys = [];
+      for (const k of Object.keys(obj)) {
+        const full = prefix ? `${prefix}.${k}` : k;
+        if (obj[k] && typeof obj[k] === 'object' && !Array.isArray(obj[k])) {
+          keys = keys.concat(flattenKeys(obj[k], full));
+        } else {
+          assert(typeof obj[k] === 'string' && obj[k].length > 0, `non-empty string at ${full}`);
+          keys.push(full);
+        }
+      }
+      return keys;
+    };
+    const enKeys = new Set(flattenKeys(MESSAGES.en));
+    const zhKeys = new Set(flattenKeys(MESSAGES.zh));
+    for (const k of enKeys) assert(zhKeys.has(k), `missing ZH key: ${k}`);
+    for (const k of zhKeys) assert(enKeys.has(k), `missing EN key: ${k}`);
+  });
+
+  test('Lucky Wheel gracefully pays generous fallback coins when tray is full or event is already active', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    engine.state.wheelTokens = 2;
+    // Fill entire 4x4 board so gift slice cannot drop a box
+    for (let i = 0; i < 16; i++) {
+      engine.state.board[i] = { id: `f_${i}`, tier: 2, createdAt: i };
+    }
+    const coins1 = engine.state.coins;
+    const rGift = engine.spinLuckyWheel(2); // gift slice
+    assert(rGift.spun && (rGift.coins || 0) > 0 && engine.state.coins > coins1, 'full-tray gift spin pays fallback coins');
+
+    // Start an active event so event slice pays fallback coins instead of wasting spin
+    engine.triggerCozyEvent('tea_rush');
+    const coins2 = engine.state.coins;
+    const rEv = engine.spinLuckyWheel(3); // event slice
+    assert(rEv.spun && (rEv.coins || 0) > 0 && engine.state.coins > coins2, 'active-event spin pays fallback coins');
+  });
+
+  test('Raw JSON save file import/export round-trip works alongside WB2 Base64 save codes', () => {
+    const engine1 = new GameEngine({ now: () => 10_000 });
+    engine1.state.coins = 7777;
+    engine1.state.decor.push('plant');
+    const prettyJson = JSON.stringify(JSON.parse(engine1.serialize()), null, 2);
+    const engine2 = new GameEngine({ now: () => 12_000 });
+    assert(engine2.importSaveCode(prettyJson) === true, 'raw pretty JSON file restores cleanly');
+    assert(engine2.state.coins === 7777 && engine2.state.decor.includes('plant'), 'restored exact JSON state');
+    assert(engine2.importSaveCode('not-json-at-all') === false, 'rejects invalid file content safely');
   });
 
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
