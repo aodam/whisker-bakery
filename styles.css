@@ -400,6 +400,30 @@ html, body {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 5px;
+  gap: 8px;
+}
+
+.panel-title-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.buy-mode-btn {
+  border: 2px solid var(--cocoa);
+  background: #fff3d1;
+  color: var(--cocoa);
+  border-radius: 9px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--cocoa);
+  white-space: nowrap;
+}
+
+.buy-mode-btn.max-mode {
+  background: linear-gradient(180deg, #ffe066, #ffb703);
 }
 
 .panel-header h2 {

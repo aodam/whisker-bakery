@@ -20,6 +20,10 @@ export const COMBO_WINDOW_MS = 3200;
 export const COMBO_MAX = 10;
 export const COMBO_BONUS_PER_STEP = 0.2; // +20% merge coins per combo step above 1
 
+export const SERVICE_STREAK_WINDOW_MS = 25000;
+export const SERVICE_STREAK_MAX = 5;
+export const SERVICE_STREAK_BONUS_PER_STEP = 0.08; // +8% order tip per consecutive order (up to +32%)
+
 export const CRIT_BAKE_BASE_CHANCE = 0.06;
 export const CRIT_BAKE_EVENT_BONUS = 0.08;
 export const CRIT_BAKE_TALENT_BONUS = 0.08;
@@ -300,15 +304,15 @@ export const UPGRADES = {
   ovenSpeed: {
     key: 'ovenSpeed',
     icon: '🔥',
-    baseCost: 35,
-    costGrowth: 1.75,
+    baseCost: 40,
+    costGrowth: 1.82,
     maxLevel: 15,
   },
   baseTier: {
     key: 'baseTier',
     icon: '✨',
-    baseCost: 1100,
-    costGrowth: 10.5,
+    baseCost: 1800,
+    costGrowth: 13.5,
     maxLevel: 5,
   },
   autoMerge: {
@@ -321,14 +325,14 @@ export const UPGRADES = {
   profitMult: {
     key: 'profitMult',
     icon: '💰',
-    baseCost: 100,
-    costGrowth: 1.98,
+    baseCost: 110,
+    costGrowth: 2.08,
     maxLevel: 20,
   },
   expandBoard: {
     key: 'expandBoard',
     icon: '📐',
-    baseCost: 2400,
+    baseCost: 2800,
     costGrowth: 1,
     maxLevel: 1,
   },

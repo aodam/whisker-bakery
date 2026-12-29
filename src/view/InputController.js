@@ -153,7 +153,15 @@ export class InputController {
       return;
     }
 
-    // 2. One-tap Sort button
+    // 2. Smart 1-tap safe Merge button
+    if (this._inRect(pt, this.renderer.layout.mergeRect)) {
+      this.renderer.mergeBtnScale = 0.86;
+      const res = this.engine.mergeBestPair();
+      if (res.action !== 'merge') this.sound.playError();
+      return;
+    }
+
+    // 3. One-tap Sort button
     if (this._inRect(pt, this.renderer.layout.sortRect)) {
       this.engine.sortBoard();
       this.sound.playSort();
@@ -321,6 +329,12 @@ export class InputController {
       const res = this.engine.tapOven();
       if (res.boardFull) this.sound.playError();
       else this.sound.playOvenTap(this.engine.getOvenHeat());
+    } else if (e.code === 'KeyF') {
+      this.sound.unlock();
+      this.renderer.markUserActive();
+      this.renderer.mergeBtnScale = 0.86;
+      const res = this.engine.mergeBestPair();
+      if (res.action !== 'merge') this.sound.playError();
     } else if (e.code === 'KeyS') {
       this.sound.unlock();
       this.renderer.markUserActive();

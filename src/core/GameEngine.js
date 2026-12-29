@@ -17,6 +17,9 @@ import {
   COMBO_WINDOW_MS,
   COMBO_MAX,
   COMBO_BONUS_PER_STEP,
+  SERVICE_STREAK_WINDOW_MS,
+  SERVICE_STREAK_MAX,
+  SERVICE_STREAK_BONUS_PER_STEP,
   CRIT_BAKE_BASE_CHANCE,
   CRIT_BAKE_EVENT_BONUS,
   CRIT_BAKE_TALENT_BONUS,
@@ -155,6 +158,8 @@ export class GameEngine {
     this.balloon = null;
     this.lastMergeAt = 0;
     this.comboCount = 0;
+    this.lastOrderServedAt = 0;
+    this.serviceStreak = 0;
     this.incomeTickAccumulator = 0;
 
     /** @type {GameState} */
@@ -411,6 +416,8 @@ export class GameEngine {
     this.nextEventDelay = this._rollEventDelay();
     this.nextBalloonDelay = this._rollBalloonDelay();
     this.comboCount = 0;
+    this.lastOrderServedAt = 0;
+    this.serviceStreak = 0;
     this.emit('reset', this.state);
     this.emit('stateChanged', this.state);
   }
@@ -635,6 +642,33 @@ export class GameEngine {
     const remainingRatio = Math.max(0, Math.min(1, 1 - elapsed / COMBO_WINDOW_MS));
     const bonusMult = 1 + (this.comboCount - 1) * COMBO_BONUS_PER_STEP;
     return { count: this.comboCount, remainingRatio, bonusMult };
+  }
+
+  /**
+   * Live consecutive Order Service Streak state (rewards active serving rhythm!).
+   * @param {number} [nowMs]
+   */
+  getServiceStreakState(nowMs = this._now()) {
+    if (this.serviceStreak <= 0 || this.lastOrderServedAt <= 0) {
+      return { count: 0, remainingRatio: 0, bonusMult: 1 };
+    }
+    const elapsed = Math.max(0, nowMs - this.lastOrderServedAt);
+    if (elapsed > SERVICE_STREAK_WINDOW_MS) {
+      return { count: 0, remainingRatio: 0, bonusMult: 1 };
+    }
+    const remainingRatio = Math.max(0, Math.min(1, 1 - elapsed / SERVICE_STREAK_WINDOW_MS));
+    const bonusMult = 1 + Math.max(0, this.serviceStreak - 1) * SERVICE_STREAK_BONUS_PER_STEP;
+    return { count: this.serviceStreak, remainingRatio, bonusMult };
+  }
+
+  /**
+   * Smart 1-tap safe manual merge: merges the highest-priority safe pair
+   * (uses findHintPair so it prioritizes crafting active orders & never breaks sole order items!).
+   */
+  mergeBestPair() {
+    const pair = this.findHintPair();
+    if (!pair) return { action: 'none' };
+    return this.tryMoveOrMerge(pair[0], pair[1]);
   }
 
   /**
@@ -1473,7 +1507,11 @@ export class GameEngine {
   getOrderReward(order) {
     const catTipsMult = 1 + this.getCatPerkBonuses().orderTips;
     const eventMult = this.state.activeEvent?.id === 'tea_rush' ? 1.5 : 1.0;
-    return Math.round(order.baseRewardCoins * this.getTotalMultiplier() * catTipsMult * eventMult);
+    const streakState = this.getServiceStreakState();
+    const nextStreakMult = streakState.count > 0
+      ? 1 + Math.min(SERVICE_STREAK_MAX - 1, streakState.count) * SERVICE_STREAK_BONUS_PER_STEP
+      : 1;
+    return Math.round(order.baseRewardCoins * this.getTotalMultiplier() * catTipsMult * eventMult * nextStreakMult);
   }
 
   /**
@@ -1559,7 +1597,15 @@ export class GameEngine {
     const order = this.state.orders[orderIdx];
     if (item.tier !== order.targetTier) return { success: false };
 
+    const now = this._now();
     const reward = this.getOrderReward(order);
+    if (this.lastOrderServedAt > 0 && now - this.lastOrderServedAt <= SERVICE_STREAK_WINDOW_MS) {
+      this.serviceStreak = Math.min(SERVICE_STREAK_MAX, this.serviceStreak + 1);
+    } else {
+      this.serviceStreak = 1;
+    }
+    this.lastOrderServedAt = now;
+
     this.state.board[cellIdx] = null;
     this.state.orders.splice(orderIdx, 1);
     this._addCoins(reward);
@@ -1585,9 +1631,9 @@ export class GameEngine {
     this._addFeverProgress(order.isVip ? VIP_FEVER_GAIN : 35);
     this._checkAchievements();
 
-    this.emit('orderDelivered', { cellIdx, order, reward, heartGain, isFavorite });
+    this.emit('orderDelivered', { cellIdx, order, reward, heartGain, isFavorite, serviceStreak: this.serviceStreak });
     this.emit('stateChanged', this.state);
-    return { success: true, reward, order, heartGain, isFavorite };
+    return { success: true, reward, order, heartGain, isFavorite, serviceStreak: this.serviceStreak };
   }
 
   /**
@@ -1761,6 +1807,49 @@ export class GameEngine {
     this.emit('upgradeBought', { key, newLevel: currentLevel + 1, cost, evolvedCount });
     this.emit('stateChanged', this.state);
     return { success: true, newLevel: currentLevel + 1, cost, evolvedCount };
+  }
+
+  /**
+   * Preview how many levels can be bought in MAX mode and the exact total coin cost.
+   * @param {'ovenSpeed' | 'baseTier' | 'autoMerge' | 'profitMult' | 'expandBoard'} key
+   */
+  getMaxAffordableUpgrade(key) {
+    const def = UPGRADES[key];
+    if (!def) return { count: 0, totalCost: 0, nextLevel: 0 };
+    const startLv = this.state.upgrades[key];
+    if (startLv >= def.maxLevel) return { count: 0, totalCost: 0, nextLevel: startLv };
+    let count = 0;
+    let totalCost = 0;
+    let simCoins = this.state.coins;
+    for (let lv = startLv; lv < def.maxLevel; lv++) {
+      const c = getUpgradeCost(key, lv);
+      if (simCoins >= c) {
+        simCoins -= c;
+        totalCost += c;
+        count += 1;
+      } else {
+        break;
+      }
+    }
+    return { count, totalCost, nextLevel: startLv + count };
+  }
+
+  /**
+   * Buy all currently affordable levels of `key` in one satisfying click (MAX mode).
+   * @param {'ovenSpeed' | 'baseTier' | 'autoMerge' | 'profitMult' | 'expandBoard'} key
+   */
+  buyUpgradeMax(key) {
+    const preview = this.getMaxAffordableUpgrade(key);
+    if (preview.count <= 0) return { success: false, bought: 0, totalCost: 0 };
+    let bought = 0;
+    let totalCost = 0;
+    for (let i = 0; i < preview.count; i++) {
+      const res = this.buyUpgrade(key);
+      if (!res.success) break;
+      bought += 1;
+      totalCost += res.cost || 0;
+    }
+    return { success: bought > 0, bought, totalCost, newLevel: this.state.upgrades[key] };
   }
 
   /**
@@ -1985,6 +2074,8 @@ export class GameEngine {
     this.nextEventDelay = this._rollEventDelay();
     this.nextBalloonDelay = this._rollBalloonDelay();
     this.comboCount = 0;
+    this.lastOrderServedAt = 0;
+    this.serviceStreak = 0;
 
     this._checkAchievements();
     this.emit('branchOpened', {

@@ -775,6 +775,36 @@ export function runAllTests() {
     assert(Math.abs(engine.getAchievementMultiplier() - (1 + engine.state.achievements.length * 0.025)) < 1e-9, '+2.5% per badge math accurate');
   });
 
+  test('Order Service Streak escalates consecutive order tips, Smart mergeBestPair & Buy-Max work cleanly', () => {
+    let clock = 10_000;
+    const engine = new GameEngine({ now: () => clock });
+    engine.state.orders = [
+      { id: 's1', catVariant: 0, targetTier: 2, baseRewardCoins: 100, arrivedAt: 1 },
+      { id: 's2', catVariant: 1, targetTier: 2, baseRewardCoins: 100, arrivedAt: 2 },
+    ];
+    engine.state.board[0] = { id: 'i1', tier: 2, createdAt: 1 };
+    engine.state.board[1] = { id: 'i2', tier: 2, createdAt: 2 };
+    const r1 = engine.deliverOrder(0, 's1');
+    clock += 5000;
+    const r2 = engine.deliverOrder(1, 's2');
+    assert(r1.success && r2.success && r2.serviceStreak === 2, 'service streak reached x2');
+    assert((r2.reward || 0) > (r1.reward || 0), 'streak x2 grants higher order payout');
+
+    // Smart mergeBestPair merges safe pair cleanly
+    engine.state.board.fill(null);
+    engine.state.board[0] = { id: 'm1', tier: 1, createdAt: 1 };
+    engine.state.board[1] = { id: 'm2', tier: 1, createdAt: 2 };
+    const mRes = engine.mergeBestPair();
+    assert(mRes.action === 'merge' && mRes.tier === 2, 'mergeBestPair safely merged Lv.1 -> Lv.2');
+
+    // Buy-Max buys multiple levels atomically
+    engine.state.coins = 5000;
+    const plan = engine.getMaxAffordableUpgrade('ovenSpeed');
+    assert(plan.count >= 4 && plan.totalCost <= 5000, 'getMaxAffordableUpgrade calculates exact multi-buy');
+    const bought = engine.buyUpgradeMax('ovenSpeed');
+    assert(bought.success && bought.bought === plan.count && engine.state.upgrades.ovenSpeed === plan.count, 'buyUpgradeMax purchased all affordable levels');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

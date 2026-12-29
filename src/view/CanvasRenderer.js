@@ -24,6 +24,7 @@ import { drawCatCustomer, drawChefHelperCat, drawDessert, drawGiftBox, drawHeart
  *   cellRects: Rect[],
  *   cellSize: number,
  *   ovenRect: Rect,
+ *   mergeRect: Rect,
  *   sortRect: Rect,
  *   sellRect: Rect
  * }} StageLayout
@@ -53,6 +54,7 @@ export class CanvasRenderer {
     this.cellScale = new Array(MAX_BOARD_SIZE).fill(1);
     this.ovenScale = 1;
     this.ovenShake = 0;
+    this.mergeBtnScale = 1;
     this.sortScale = 1;
     this.sellScale = 1;
 
@@ -514,12 +516,13 @@ export class CanvasRenderer {
     const rowW = Math.min(Math.max(boardW, w - pad * 2), w - pad * 2);
     const rowX = (w - rowW) / 2;
     const rowY = h - actionH - pad;
-    const btnGap = 8;
-    const sideBtnW = Math.max(56, Math.min(82, Math.floor(rowW * 0.18)));
-    const ovenW = Math.max(140, rowW - sideBtnW * 2 - btnGap * 2);
+    const btnGap = compact ? 5 : 6;
+    const sideBtnW = Math.max(46, Math.min(68, Math.floor(rowW * 0.165)));
+    const ovenW = Math.max(122, rowW - sideBtnW * 3 - btnGap * 3);
 
     const ovenRect = { x: rowX, y: rowY, w: ovenW, h: actionH };
-    const sortRect = { x: rowX + ovenW + btnGap, y: rowY, w: sideBtnW, h: actionH };
+    const mergeRect = { x: rowX + ovenW + btnGap, y: rowY, w: sideBtnW, h: actionH };
+    const sortRect = { x: mergeRect.x + sideBtnW + btnGap, y: rowY, w: sideBtnW, h: actionH };
     const sellRect = { x: sortRect.x + sideBtnW + btnGap, y: rowY, w: sideBtnW, h: actionH };
 
     // Order cards inside counterRect (with top-right refresh button hit rect for non-VIP orders)
@@ -557,6 +560,7 @@ export class CanvasRenderer {
       cellRects,
       cellSize,
       ovenRect,
+      mergeRect,
       sortRect,
       sellRect,
     };
@@ -668,6 +672,7 @@ export class CanvasRenderer {
       this.cellScale[i] += (1 - this.cellScale[i]) * Math.min(1, dtSec * 13);
     }
     this.ovenScale += (1 - this.ovenScale) * Math.min(1, dtSec * 14);
+    this.mergeBtnScale += (1 - this.mergeBtnScale) * Math.min(1, dtSec * 14);
     this.sortScale += (1 - this.sortScale) * Math.min(1, dtSec * 14);
     this.sellScale += (1 - this.sellScale) * Math.min(1, dtSec * 14);
     if (this.ovenShake > 0) this.ovenShake = Math.max(0, this.ovenShake - dtSec);
@@ -1115,6 +1120,33 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
+    // Active Order Service Streak badge at bottom-center of counter
+    const streak = this.engine.getServiceStreakState();
+    if (streak.count >= 2) {
+      const bonusPct = Math.round((streak.bonusMult - 1) * 100);
+      const text = `🔥 ${t(locale, 'serviceStreak')} ×${streak.count} (+${bonusPct}%)`;
+      ctx.save();
+      ctx.font = '900 10px system-ui, -apple-system, sans-serif';
+      const pw = Math.min(counterRect.w - 20, ctx.measureText(text).width + 18);
+      const ph = 18;
+      const px = counterRect.x + (counterRect.w - pw) / 2;
+      const py = counterRect.y + counterRect.h - ph / 2 - 1;
+      roundRectPath(ctx, px, py, pw, ph, 9);
+      ctx.fillStyle = '#EA580C';
+      ctx.fill();
+      ctx.strokeStyle = '#5C3D2E';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      roundRectPath(ctx, px + 6, py + ph - 3.5, Math.max(4, (pw - 12) * streak.remainingRatio), 2, 1);
+      ctx.fillStyle = '#FFF3B0';
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, px + pw / 2, py + ph * 0.44, pw - 8);
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
@@ -1513,8 +1545,46 @@ export class CanvasRenderer {
    */
   _drawActionRow(ctx) {
     this._drawOvenBar(ctx);
+    this._drawMergeButton(ctx);
     this._drawSortButton(ctx);
     this._drawSellBin(ctx);
+  }
+
+  /**
+   * Smart 1-tap safe Merge button (merges best pair while protecting active orders).
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawMergeButton(ctx) {
+    const r = this.layout.mergeRect;
+    const locale = this.engine.state.locale;
+    const hasPair = this.engine.findHintPair() !== null;
+    const pulse = hasPair ? 1 + Math.sin(this.time * 5.5) * 0.025 : 1;
+
+    ctx.save();
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    ctx.scale(this.mergeBtnScale * pulse, this.mergeBtnScale * pulse);
+    ctx.translate(-r.w / 2, -r.h / 2);
+
+    roundRectPath(ctx, 0, 4, r.w, r.h, 15);
+    ctx.fillStyle = hasPair ? '#C84B6E' : '#B5A392';
+    ctx.fill();
+
+    roundRectPath(ctx, 0, 0, r.w, r.h - 4, 15);
+    ctx.fillStyle = hasPair ? '#FF758F' : '#EFE3D5';
+    ctx.fill();
+    ctx.strokeStyle = '#5C3D2E';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.fillStyle = hasPair ? '#FFFFFF' : '#8B7A6B';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 17px system-ui, sans-serif';
+    ctx.fillText('✨', r.w / 2, r.h * 0.34);
+    ctx.font = '800 10.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(t(locale, 'mergeBtn'), r.w / 2, r.h * 0.70, r.w - 6);
+
+    ctx.restore();
   }
 
   /**

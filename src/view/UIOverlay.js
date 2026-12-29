@@ -45,6 +45,8 @@ export class UIOverlay {
     /** @type {'recipes' | 'daily' | 'cats' | 'talents' | 'badges' | 'stats'} */
     this._activeArchiveTab = 'recipes';
     this._selectedRecipeTier = 1;
+    /** @type {'1x' | 'max'} */
+    this._buyMode = '1x';
 
     this._cacheElements();
     this._buildUpgradeCards();
@@ -87,6 +89,7 @@ export class UIOverlay {
     // Side panel & Mobile drawer
     this.sidePanel = byId('side-panel');
     this.drawerBackdrop = byId('drawer-backdrop');
+    this.btnBuyMode = /** @type {HTMLButtonElement} */ (byId('btn-buy-mode'));
     this.btnDrawerClose = /** @type {HTMLButtonElement} */ (byId('btn-drawer-close'));
     this.btnPrestige = /** @type {HTMLButtonElement} */ (byId('btn-prestige'));
     this.btnData = /** @type {HTMLButtonElement} */ (byId('btn-data'));
@@ -256,7 +259,7 @@ export class UIOverlay {
 
       btn.addEventListener('click', () => {
         this.sound.unlock();
-        const res = this.engine.buyUpgrade(key);
+        const res = this._buyMode === 'max' ? this.engine.buyUpgradeMax(key) : this.engine.buyUpgrade(key);
         if (res.success) {
           this.sound.playUpgrade();
           this.saveManager.saveNow();
@@ -396,6 +399,14 @@ export class UIOverlay {
       this.sound.setMuted(nextMuted);
       if (!nextMuted) this.sound.playOvenTap();
       this.saveManager.saveNow();
+      this.updateHUD();
+    });
+
+    // ×1 / MAX Upgrade batch-buy toggle
+    this.btnBuyMode.addEventListener('click', () => {
+      this.sound.unlock();
+      this._buyMode = this._buyMode === '1x' ? 'max' : '1x';
+      this.sound.playOvenTap();
       this.updateHUD();
     });
 
@@ -1338,12 +1349,20 @@ export class UIOverlay {
     this._setText(this.elMobileUpgradeBadge, String(affordableCount));
     this.elMobileUpgradeBadge.classList.toggle('hidden', affordableCount === 0);
 
+    // ×1 / MAX toggle label
+    const isMaxMode = this._buyMode === 'max';
+    this._setText(this.btnBuyMode, isMaxMode ? t(loc, 'buyModeMax') : t(loc, 'buyMode1x'));
+    this.btnBuyMode.classList.toggle('max-mode', isMaxMode);
+
     // Upgrade cards with current -> next preview + Cat Helper pause toggle
     for (const key of UPGRADE_KEYS) {
       const def = UPGRADES[key];
       const level = st.upgrades[key];
       const isMax = level >= def.maxLevel;
-      const cost = getUpgradeCost(key, level);
+      const singleCost = getUpgradeCost(key, level);
+      const maxPlan = isMaxMode && !isMax ? this.engine.getMaxAffordableUpgrade(key) : null;
+      const buyCount = maxPlan && maxPlan.count > 0 ? maxPlan.count : 1;
+      const cost = maxPlan && maxPlan.count > 0 ? maxPlan.totalCost : singleCost;
       const canAfford = !isMax && st.coins >= cost;
       const els = this.upgradeEls[key];
 
@@ -1404,7 +1423,8 @@ export class UIOverlay {
       } else {
         els.btn.disabled = !canAfford;
         els.btnBadge.classList.remove('hidden');
-        this._setText(els.btnCostText, formatCoins(cost, 'ceil'));
+        const costStr = formatCoins(cost, 'ceil');
+        this._setText(els.btnCostText, buyCount > 1 ? `+${buyCount} · ${costStr}` : costStr);
         if (!canAfford) {
           const shortBy = Math.ceil(cost - st.coins);
           els.btn.title = loc === 'zh'
