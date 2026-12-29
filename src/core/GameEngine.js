@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Pure JS/TS Game Engine for Whisker Bakery: Merge & Idle (v1.1).
+ * Pure JS/TS Game Engine for Whisker Bakery: Merge & Idle (v1.2).
  * Completely independent of DOM / Canvas / Browser globals so it can be
  * unit tested directly and ported cleanly to WeChat / Douyin / CrazyGames.
  */
@@ -21,15 +21,20 @@ import {
   VIP_REWARD_MULT,
   VIP_FEVER_GAIN,
   VIP_SPAWN_CHANCE,
+  ORDER_REFRESH_COOLDOWN_SEC,
   GIFT_MIN_INTERVAL_SEC,
   GIFT_MAX_INTERVAL_SEC,
   PRESTIGE_MIN_TIER,
   OFFLINE_MAX_SEC,
+  OFFLINE_NIGHT_SHIFT_MAX_SEC,
   OFFLINE_MIN_MODAL_SEC,
   OFFLINE_EFFICIENCY,
+  OFFLINE_NIGHT_SHIFT_EFFICIENCY,
   SAVE_VERSION,
   UPGRADES,
   UPGRADE_KEYS,
+  BRANCH_TALENTS,
+  TALENT_KEYS,
   CAT_VARIANTS,
   QUESTS,
   BRANCH_THEMES,
@@ -50,6 +55,7 @@ import { detectDefaultLocale } from './i18n.js';
  * @typedef {{ id: string, tier: number, createdAt: number, isGift?: boolean }} BoardItem
  * @typedef {{ id: string, catVariant: number, targetTier: number, baseRewardCoins: number, arrivedAt: number, isVip?: boolean, patienceSec?: number, maxPatienceSec?: number }} CustomerOrder
  * @typedef {{ ovenSpeed: number, baseTier: number, autoMerge: number, profitMult: number, expandBoard: number }} UpgradeLevels
+ * @typedef {{ starterHelper: boolean, vipMagnet: boolean, richGifts: boolean, quickBoost: boolean, nightShift: boolean }} TalentState
  * @typedef {{
  *   version: number,
  *   coins: number,
@@ -59,11 +65,15 @@ import { detectDefaultLocale } from './i18n.js';
  *   discoveredHighestTier: number,
  *   board: (BoardItem | null)[],
  *   upgrades: UpgradeLevels,
+ *   talents: TalentState,
+ *   autoMergePaused: boolean,
+ *   orderRefreshCooldownSec: number,
  *   orders: CustomerOrder[],
  *   ordersCompleted: number,
  *   totalOrdersCompleted: number,
  *   mergesCompleted: number,
  *   totalMergesCompleted: number,
+ *   bestCombo: number,
  *   totalUpgradesBought: number,
  *   giftsOpened: number,
  *   vipOrdersCompleted: number,
@@ -72,6 +82,8 @@ import { detectDefaultLocale } from './i18n.js';
  *   prestigeStars: number,
  *   branchCount: number,
  *   activeThemeIndex: number,
+ *   branchElapsedSec: number,
+ *   fastestBranchSec: number | null,
  *   feverProgress: number,
  *   feverRemainingSec: number,
  *   boostRemainingSec: number,
@@ -94,21 +106,33 @@ export class GameEngine {
     /** @type {Map<string, Set<(payload: any) => void>>} */
     this._listeners = new Map();
 
+    // Runtime-only pointer drag lock so Cat Helper NEVER steals a dragged dessert
+    this.lockedCellIdx = -1;
+
     this.ovenTimer = 0;
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
-    this.nextGiftDelay = this._rollGiftDelay();
     this.lastMergeAt = 0;
     this.comboCount = 0;
     this.incomeTickAccumulator = 0;
 
     /** @type {GameState} */
     this.state = this.createFreshState(options.initialLocale || detectDefaultLocale());
+    this.nextGiftDelay = this._rollGiftDelay();
   }
 
   _rollGiftDelay() {
-    return GIFT_MIN_INTERVAL_SEC + this._rng() * (GIFT_MAX_INTERVAL_SEC - GIFT_MIN_INTERVAL_SEC);
+    const base = GIFT_MIN_INTERVAL_SEC + this._rng() * (GIFT_MAX_INTERVAL_SEC - GIFT_MIN_INTERVAL_SEC);
+    return this.state?.talents?.richGifts ? base * 0.75 : base;
+  }
+
+  /**
+   * Lock a cell index while player is actively dragging it.
+   * @param {number} cellIdx -1 to unlock
+   */
+  setLockedCell(cellIdx) {
+    this.lockedCellIdx = Number.isInteger(cellIdx) ? cellIdx : -1;
   }
 
   /**
@@ -157,7 +181,6 @@ export class GameEngine {
     const now = this._now();
     /** @type {(BoardItem | null)[]} */
     const board = new Array(BOARD_COLS * BASE_BOARD_ROWS).fill(null);
-    // Place 2 starter doughs in center cells (row 1, col 1 & 2) for instant onboarding
     board[5] = { id: this._nextId('item'), tier: 1, createdAt: now };
     board[6] = { id: this._nextId('item'), tier: 1, createdAt: now };
 
@@ -178,11 +201,21 @@ export class GameEngine {
         profitMult: 0,
         expandBoard: 0,
       },
+      talents: {
+        starterHelper: false,
+        vipMagnet: false,
+        richGifts: false,
+        quickBoost: false,
+        nightShift: false,
+      },
+      autoMergePaused: false,
+      orderRefreshCooldownSec: 0,
       orders: [firstOrder],
       ordersCompleted: 0,
       totalOrdersCompleted: 0,
       mergesCompleted: 0,
       totalMergesCompleted: 0,
+      bestCombo: 0,
       totalUpgradesBought: 0,
       giftsOpened: 0,
       vipOrdersCompleted: 0,
@@ -191,6 +224,8 @@ export class GameEngine {
       prestigeStars: 0,
       branchCount: 1,
       activeThemeIndex: 0,
+      branchElapsedSec: 0,
+      fastestBranchSec: null,
       feverProgress: 0,
       feverRemainingSec: 0,
       boostRemainingSec: 0,
@@ -210,6 +245,7 @@ export class GameEngine {
     this.state = this.createFreshState(locale);
     this.state.muted = muted;
     this.state.bgmMuted = bgmMuted;
+    this.lockedCellIdx = -1;
     this.ovenTimer = 0;
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
@@ -247,7 +283,7 @@ export class GameEngine {
   }
 
   /**
-   * Base income per second before temporary Fever/Boost multipliers (used for offline earnings).
+   * Base income per second before temporary Fever/Boost multipliers.
    */
   getBaseIncomePerSec() {
     const permMult = getProfitMultiplier(this.state.upgrades.profitMult) * this.getStarMultiplier();
@@ -329,7 +365,9 @@ export class GameEngine {
     if (!Number.isFinite(dtSec) || dtSec <= 0) return;
     const clampedDt = Math.min(dtSec, 1.0);
 
-    // 1. Timers (Fever, Boost, Cooldown)
+    this.state.branchElapsedSec += clampedDt;
+
+    // 1. Timers (Fever, Boost, Cooldowns)
     if (this.state.feverRemainingSec > 0) {
       this.state.feverRemainingSec = Math.max(0, this.state.feverRemainingSec - clampedDt);
       if (this.state.feverRemainingSec === 0) {
@@ -344,6 +382,9 @@ export class GameEngine {
     }
     if (this.state.boostCooldownSec > 0) {
       this.state.boostCooldownSec = Math.max(0, this.state.boostCooldownSec - clampedDt);
+    }
+    if (this.state.orderRefreshCooldownSec > 0) {
+      this.state.orderRefreshCooldownSec = Math.max(0, this.state.orderRefreshCooldownSec - clampedDt);
     }
 
     // 2. Passive idle income
@@ -370,12 +411,12 @@ export class GameEngine {
       this.ovenTimer = Math.min(this.ovenTimer, ovenInterval * 0.95);
     }
 
-    // 4. Cat Auto-Merge Helper
+    // 4. Cat Auto-Merge Helper (respects pause toggle, drag lock, and smart order protection!)
     const autoInterval = getAutoMergeIntervalSec(this.state.upgrades.autoMerge);
-    if (Number.isFinite(autoInterval)) {
+    if (Number.isFinite(autoInterval) && !this.state.autoMergePaused) {
       this.autoMergeTimer += clampedDt;
       if (this.autoMergeTimer >= autoInterval) {
-        if (this.performAutoMerge()) {
+        if (this.performAutoMerge({ protectOrders: true })) {
           this.autoMergeTimer = 0;
         } else {
           this.autoMergeTimer = autoInterval * 0.75;
@@ -472,7 +513,7 @@ export class GameEngine {
   }
 
   /**
-   * Open a Mystery Gift Box on the board (gives a surprise high dessert or coin bag).
+   * Open a Mystery Gift Box on the board (Deluxe Gift Boxes talent guarantees +2 tier dessert!).
    * @param {number} cellIdx
    * @returns {{ opened: boolean, rewardType?: 'dessert' | 'coins', tier?: number, coins?: number }}
    */
@@ -483,11 +524,14 @@ export class GameEngine {
 
     this.state.giftsOpened += 1;
     const spawnTier = getSpawnTier(this.state.upgrades.baseTier);
-    const giveDessert = spawnTier < MAX_TIER && this._rng() < 0.78;
+    const hasRichGifts = Boolean(this.state.talents.richGifts);
+    const giveDessert = spawnTier < MAX_TIER && (hasRichGifts || this._rng() < 0.78);
 
     if (giveDessert) {
-      const bonusStep = this._rng() < 0.45 ? 2 : 1;
-      const maxGiftTier = Math.max(spawnTier + 1, Math.min(MAX_TIER, this.state.highestTier));
+      const bonusStep = hasRichGifts ? 2 : (this._rng() < 0.45 ? 2 : 1);
+      const maxGiftTier = hasRichGifts
+        ? Math.min(MAX_TIER, Math.max(spawnTier + 2, this.state.highestTier))
+        : Math.max(spawnTier + 1, Math.min(MAX_TIER, this.state.highestTier));
       const giftTier = Math.min(MAX_TIER, Math.min(maxGiftTier, spawnTier + bonusStep));
       const newItem = {
         id: this._nextId('item'),
@@ -510,7 +554,7 @@ export class GameEngine {
   }
 
   /**
-   * Player taps the Magic Oven to speed up baking (3 taps = immediate bake).
+   * Player taps the Magic Oven to speed up baking.
    * @returns {{ spawned: boolean, index: number, boardFull: boolean }}
    */
   tapOven() {
@@ -545,7 +589,6 @@ export class GameEngine {
     if (!source) return { action: 'none' };
     const target = this.state.board[toIdx];
 
-    // Move to empty slot
     if (!target) {
       this.state.board[toIdx] = source;
       this.state.board[fromIdx] = null;
@@ -554,7 +597,6 @@ export class GameEngine {
       return { action: 'move' };
     }
 
-    // Merge identical dessert tiers (excluding gift boxes and MAX_TIER)
     if (!source.isGift && !target.isGift && source.tier === target.tier && source.tier < MAX_TIER) {
       const now = this._now();
       if (now - this.lastMergeAt <= 2600) {
@@ -563,6 +605,9 @@ export class GameEngine {
         this.comboCount = 1;
       }
       this.lastMergeAt = now;
+      if (this.comboCount > this.state.bestCombo) {
+        this.state.bestCombo = this.comboCount;
+      }
 
       const newTier = source.tier + 1;
       const newItem = {
@@ -597,7 +642,6 @@ export class GameEngine {
       return { action: 'merge', tier: newTier, combo: this.comboCount, bonusCoins };
     }
 
-    // Swap different items
     this.state.board[toIdx] = source;
     this.state.board[fromIdx] = target;
     this.emit('swap', { fromIdx, toIdx, source, target });
@@ -638,7 +682,7 @@ export class GameEngine {
   }
 
   /**
-   * Sell/recycle a dessert into coins to free up board space (eliminates soft-lock).
+   * Sell/recycle a dessert into coins to free up board space.
    * @param {number} cellIdx
    * @returns {{ sold: boolean, value?: number, tier?: number }}
    */
@@ -681,14 +725,24 @@ export class GameEngine {
   }
 
   /**
-   * Find the lowest-tier mergeable pair on the board and automatically merge them.
+   * Auto-merge lowest eligible pair.
+   * - Never touches `this.lockedCellIdx` (actively dragged dessert).
+   * - When `protectOrders` is true (default), preserves at least 1 dessert for any active
+   *   customer order (skips merging that tier if <= 2 unlocked items of that tier exist).
+   * @param {{ protectOrders?: boolean }} [opts]
    * @returns {boolean}
    */
-  performAutoMerge() {
+  performAutoMerge(opts = {}) {
+    const protectOrders = opts.protectOrders !== false;
     const size = this.getBoardSize();
+    const orderTiers = protectOrders
+      ? new Set(this.state.orders.map((o) => o.targetTier))
+      : new Set();
+
     /** @type {Map<number, number[]>} */
     const byTier = new Map();
     for (let i = 0; i < size; i++) {
+      if (i === this.lockedCellIdx) continue;
       const item = this.state.board[i];
       if (!item || item.isGift || item.tier >= MAX_TIER) continue;
       if (!byTier.has(item.tier)) byTier.set(item.tier, []);
@@ -698,7 +752,9 @@ export class GameEngine {
     const tiers = Array.from(byTier.keys()).sort((a, b) => a - b);
     for (const tier of tiers) {
       const indices = byTier.get(tier);
-      if (indices && indices.length >= 2) {
+      if (!indices) continue;
+      const needed = orderTiers.has(tier) ? 3 : 2;
+      if (indices.length >= needed) {
         const fromIdx = indices[0];
         const toIdx = indices[1];
         const result = this.tryMoveOrMerge(fromIdx, toIdx);
@@ -709,6 +765,14 @@ export class GameEngine {
       }
     }
     return false;
+  }
+
+  /**
+   * @param {boolean} paused
+   */
+  setAutoMergePaused(paused) {
+    this.state.autoMergePaused = Boolean(paused);
+    this.emit('stateChanged', this.state);
   }
 
   /**
@@ -747,16 +811,17 @@ export class GameEngine {
 
   /**
    * Spawn a smartly-chosen regular or VIP customer order.
-   * @param {{ forceVip?: boolean }} [opts]
+   * @param {{ forceVip?: boolean, forceNormal?: boolean, avoidTier?: number }} [opts]
    * @returns {CustomerOrder | null}
    */
   spawnCustomerOrder(opts = {}) {
     if (this.state.orders.length >= MAX_ORDERS) return null;
 
     const hasVip = this.state.orders.some((o) => o.isVip);
+    const vipChance = this.state.talents.vipMagnet ? VIP_SPAWN_CHANCE * 2 : VIP_SPAWN_CHANCE;
     const isVip = Boolean(
-      opts.forceVip ||
-      (!hasVip && this.state.ordersCompleted >= 2 && this._rng() < VIP_SPAWN_CHANCE)
+      !opts.forceNormal &&
+      (opts.forceVip || (!hasVip && this.state.ordersCompleted >= 2 && this._rng() < vipChance))
     );
 
     const minTier = Math.min(MAX_TIER, Math.max(2, getSpawnTier(this.state.upgrades.baseTier) + 1));
@@ -767,12 +832,12 @@ export class GameEngine {
     for (let t = minTier; t <= maxTier; t++) {
       candidates.push(t);
     }
-    // VIP asks for achievable upper-mid tier; regular orders occasionally challenge highestTier + 1
     if (!isVip && this.state.ordersCompleted >= 2 && this.state.highestTier < MAX_TIER && this._rng() < 0.35) {
       candidates.push(this.state.highestTier + 1);
     }
 
     const existingTiers = new Set(this.state.orders.map((o) => o.targetTier));
+    if (typeof opts.avoidTier === 'number') existingTiers.add(opts.avoidTier);
     const distinctCandidates = candidates.filter((t) => !existingTiers.has(t));
     const pool = distinctCandidates.length > 0 ? distinctCandidates : candidates;
     const targetTier = isVip
@@ -789,6 +854,26 @@ export class GameEngine {
     this.emit('orderArrived', { order });
     this.emit('stateChanged', this.state);
     return order;
+  }
+
+  /**
+   * Free refresh for an unwanted normal order (15s global cooldown, never spawns VIP to prevent exploit).
+   * @param {string} orderId
+   * @returns {{ refreshed: boolean, newOrder?: CustomerOrder | null }}
+   */
+  refreshOrder(orderId) {
+    if (this.state.orderRefreshCooldownSec > 0) return { refreshed: false };
+    const idx = this.state.orders.findIndex((o) => o.id === orderId);
+    if (idx < 0) return { refreshed: false };
+    const oldOrder = this.state.orders[idx];
+    if (oldOrder.isVip) return { refreshed: false };
+
+    this.state.orders.splice(idx, 1);
+    this.state.orderRefreshCooldownSec = ORDER_REFRESH_COOLDOWN_SEC;
+    const newOrder = this.spawnCustomerOrder({ forceNormal: true, avoidTier: oldOrder.targetTier });
+    this.emit('orderRefreshed', { oldOrder, newOrder });
+    this.emit('stateChanged', this.state);
+    return { refreshed: true, newOrder };
   }
 
   /**
@@ -825,7 +910,7 @@ export class GameEngine {
   }
 
   /**
-   * Convenience helper: click a customer card to auto-deliver any matching dessert from the board.
+   * Click a customer card to auto-deliver any matching dessert from the board.
    * @param {string} orderId
    */
   deliverOrderByClick(orderId) {
@@ -859,8 +944,10 @@ export class GameEngine {
 
   /**
    * Purchase an upgrade if affordable and below max level.
+   * - Upgrading `baseTier` automatically golden-evolves all lower-tier board desserts
+   *   and refreshes outdated orders below the new spawn tier!
    * @param {'ovenSpeed' | 'baseTier' | 'autoMerge' | 'profitMult' | 'expandBoard'} key
-   * @returns {{ success: boolean, newLevel?: number, cost?: number }}
+   * @returns {{ success: boolean, newLevel?: number, cost?: number, evolvedCount?: number }}
    */
   buyUpgrade(key) {
     const def = UPGRADES[key];
@@ -875,9 +962,40 @@ export class GameEngine {
     this.state.upgrades[key] = currentLevel + 1;
     this.state.totalUpgradesBought += 1;
 
+    let evolvedCount = 0;
     if (key === 'baseTier') {
       const spawnTier = getSpawnTier(this.state.upgrades.baseTier);
       this._recordTierUnlocked(spawnTier);
+
+      // Auto-evolve all orphaned lower-tier desserts on the board!
+      const size = this.getBoardSize();
+      /** @type {number[]} */
+      const evolvedIndices = [];
+      for (let i = 0; i < size; i++) {
+        const it = this.state.board[i];
+        if (it && !it.isGift && it.tier < spawnTier) {
+          it.tier = spawnTier;
+          evolvedIndices.push(i);
+        }
+      }
+      evolvedCount = evolvedIndices.length;
+
+      // Refresh any outdated customer orders below the new spawnTier
+      for (let i = 0; i < this.state.orders.length; i++) {
+        const ord = this.state.orders[i];
+        if (ord.targetTier < spawnTier) {
+          const bumpedTier = Math.min(MAX_TIER, spawnTier + 1);
+          const freshOrd = this._createOrderObject(bumpedTier, ord.catVariant, this._now(), Boolean(ord.isVip));
+          if (ord.isVip && typeof ord.patienceSec === 'number') {
+            freshOrd.patienceSec = Math.max(15, ord.patienceSec);
+          }
+          this.state.orders[i] = freshOrd;
+        }
+      }
+
+      if (evolvedIndices.length > 0) {
+        this.emit('boardEvolved', { newTier: spawnTier, indices: evolvedIndices });
+      }
     }
 
     if (key === 'expandBoard') {
@@ -888,9 +1006,63 @@ export class GameEngine {
       this.emit('boardExpanded', { rows: this.getBoardRows(), size: newSize });
     }
 
-    this.emit('upgradeBought', { key, newLevel: currentLevel + 1, cost });
+    this.emit('upgradeBought', { key, newLevel: currentLevel + 1, cost, evolvedCount });
     this.emit('stateChanged', this.state);
-    return { success: true, newLevel: currentLevel + 1, cost };
+    return { success: true, newLevel: currentLevel + 1, cost, evolvedCount };
+  }
+
+  /**
+   * Star Talent Tree helpers (zero-anxiety dual track).
+   */
+  getSpentTalentPoints() {
+    let spent = 0;
+    for (const k of TALENT_KEYS) {
+      if (this.state.talents[k]) spent += BRANCH_TALENTS[k].cost;
+    }
+    return spent;
+  }
+
+  getAvailableTalentPoints() {
+    return Math.max(0, this.state.prestigeStars - this.getSpentTalentPoints());
+  }
+
+  /**
+   * Unlock a permanent Branch Talent using available talent points (never reduces Star Multiplier!).
+   * @param {'starterHelper' | 'vipMagnet' | 'richGifts' | 'quickBoost' | 'nightShift'} key
+   */
+  buyTalent(key) {
+    const def = BRANCH_TALENTS[key];
+    if (!def || this.state.talents[key]) return { success: false };
+    if (this.getAvailableTalentPoints() < def.cost) return { success: false };
+
+    this.state.talents[key] = true;
+    if (key === 'starterHelper' && this.state.upgrades.autoMerge === 0) {
+      this.state.upgrades.autoMerge = 1;
+    }
+    if (key === 'richGifts') {
+      this.nextGiftDelay = Math.min(this.nextGiftDelay, this._rollGiftDelay());
+    }
+    this.emit('talentBought', { key });
+    this.emit('stateChanged', this.state);
+    return { success: true };
+  }
+
+  /**
+   * Free respec: refund all spent talent points cleanly.
+   */
+  respecTalents() {
+    let changed = false;
+    for (const k of TALENT_KEYS) {
+      if (this.state.talents[k]) {
+        this.state.talents[k] = false;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.emit('talentsRespec');
+      this.emit('stateChanged', this.state);
+    }
+    return changed;
   }
 
   /**
@@ -938,7 +1110,6 @@ export class GameEngine {
       };
     }
 
-    // Repeatable mastery quest after completing all 16 milestones
     const step = 10;
     const doneSinceBase = Math.max(0, this.state.totalOrdersCompleted - this.state.repeatQuestBaseOrders);
     const reward = Math.max(5000, Math.round(Math.max(20, this.getBaseIncomePerSec()) * 85));
@@ -993,7 +1164,7 @@ export class GameEngine {
   }
 
   /**
-   * Execute Prestige: open a new themed bakery branch with permanent Bakery Stars!
+   * Execute Prestige: open a new themed bakery branch with permanent Stars & Talents!
    */
   openNewBranch() {
     const preview = this.getPrestigePreview();
@@ -1002,7 +1173,14 @@ export class GameEngine {
     }
 
     const now = this._now();
+    // Record fastest branch completion time
+    const runSec = Math.max(1, Math.round(this.state.branchElapsedSec));
+    if (this.state.fastestBranchSec === null || runSec < this.state.fastestBranchSec) {
+      this.state.fastestBranchSec = runSec;
+    }
+
     const keptExpand = this.state.upgrades.expandBoard;
+    const hasStarterHelper = Boolean(this.state.talents.starterHelper);
     const newStars = preview.nextStars;
     const newBranchCount = preview.nextBranchNumber;
     const newThemeIdx = (newBranchCount - 1) % BRANCH_THEMES.length;
@@ -1017,6 +1195,7 @@ export class GameEngine {
     this.state.prestigeStars = newStars;
     this.state.branchCount = newBranchCount;
     this.state.activeThemeIndex = newThemeIdx;
+    this.state.branchElapsedSec = 0;
     this.state.coins = starterCoins;
     this.state.runEarned = starterCoins;
     this.state.totalEarned += starterCoins;
@@ -1025,23 +1204,26 @@ export class GameEngine {
     this.state.upgrades = {
       ovenSpeed: 0,
       baseTier: 0,
-      autoMerge: 0,
+      autoMerge: hasStarterHelper ? 1 : 0,
       profitMult: 0,
       expandBoard: keptExpand,
     };
     this.state.orders = [this._createOrderObject(2, newThemeIdx % CAT_VARIANTS.length, now, false)];
     this.state.ordersCompleted = 0;
     this.state.mergesCompleted = 0;
+    this.state.orderRefreshCooldownSec = 0;
     this.state.feverProgress = 0;
     this.state.feverRemainingSec = 0;
     this.state.boostRemainingSec = 0;
     this.state.boostCooldownSec = 0;
     this.state.lastSavedAt = now;
 
+    this.lockedCellIdx = -1;
     this.ovenTimer = 0;
     this.autoMergeTimer = 0;
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
+    this.nextGiftDelay = this._rollGiftDelay();
     this.comboCount = 0;
 
     this.emit('branchOpened', {
@@ -1055,29 +1237,32 @@ export class GameEngine {
   }
 
   /**
-   * Activate 2x income boost (from rewarded ad or free web cooldown button).
+   * Activate 2x income boost (Quick Boost talent halves cooldown: 90s -> 45s).
    * @param {number} [durationSec]
    */
   activateBoost(durationSec = BOOST_DURATION_SEC) {
     if (this.state.boostRemainingSec > 0 || this.state.boostCooldownSec > 0) {
       return false;
     }
+    const cd = this.state.talents.quickBoost ? Math.round(BOOST_COOLDOWN_SEC * 0.5) : BOOST_COOLDOWN_SEC;
     this.state.boostRemainingSec = durationSec;
-    this.state.boostCooldownSec = BOOST_COOLDOWN_SEC + durationSec;
+    this.state.boostCooldownSec = cd + durationSec;
     this.emit('boostStart', { durationSec, multiplier: BOOST_MULTIPLIER });
     this.emit('stateChanged', this.state);
     return true;
   }
 
   /**
-   * Calculate offline earnings without mutating coins yet.
+   * Calculate offline earnings (Night Shift talent upgrades to 90% efficiency & 12h cap).
    * @param {number} [nowMs]
    */
   calculateOfflineEarnings(nowMs = this._now()) {
+    const maxSec = this.state.talents.nightShift ? OFFLINE_NIGHT_SHIFT_MAX_SEC : OFFLINE_MAX_SEC;
+    const eff = this.state.talents.nightShift ? OFFLINE_NIGHT_SHIFT_EFFICIENCY : OFFLINE_EFFICIENCY;
     const elapsedRaw = Math.max(0, (nowMs - this.state.lastSavedAt) / 1000);
-    const elapsedSec = Math.min(OFFLINE_MAX_SEC, elapsedRaw);
+    const elapsedSec = Math.min(maxSec, elapsedRaw);
     const baseRate = this.getBaseIncomePerSec();
-    const baseCoins = Math.floor(baseRate * elapsedSec * OFFLINE_EFFICIENCY);
+    const baseCoins = Math.floor(baseRate * elapsedSec * eff);
     const doubledCoins = baseCoins * 2;
     const shouldShowModal = elapsedSec >= OFFLINE_MIN_MODAL_SEC && baseCoins >= 5;
     return {
@@ -1185,7 +1370,7 @@ export class GameEngine {
   }
 
   /**
-   * Safely load serialized JSON state (supports both v1 and v2 saves seamlessly).
+   * Safely load serialized JSON state (losslessly migrates v1 & v2 saves to v3).
    * @param {string | null} raw
    * @returns {boolean} true if valid save restored
    */
@@ -1206,6 +1391,14 @@ export class GameEngine {
         const val = parsed.upgrades?.[k];
         if (typeof val === 'number' && Number.isFinite(val)) {
           upgrades[k] = Math.max(0, Math.min(UPGRADES[k].maxLevel, Math.floor(val)));
+        }
+      }
+
+      /** @type {TalentState} */
+      const talents = { ...fresh.talents };
+      for (const k of TALENT_KEYS) {
+        if (parsed.talents && typeof parsed.talents[k] === 'boolean') {
+          talents[k] = parsed.talents[k];
         }
       }
 
@@ -1244,7 +1437,7 @@ export class GameEngine {
               targetTier: Math.floor(o.targetTier),
               baseRewardCoins: typeof o.baseRewardCoins === 'number' && o.baseRewardCoins > 0
                 ? o.baseRewardCoins
-                : Math.round(getDessert(o.targetTier).incomePerSec * 45 * (isVip ? VIP_REWARD_MULT : 1)),
+                : Math.round(getDessert(o.targetTier).incomePerSec * 28 * (isVip ? VIP_REWARD_MULT : 1)),
               arrivedAt: typeof o.arrivedAt === 'number' ? o.arrivedAt : this._now(),
               isVip,
             };
@@ -1279,11 +1472,15 @@ export class GameEngine {
         discoveredHighestTier,
         board,
         upgrades,
+        talents,
+        autoMergePaused: Boolean(parsed.autoMergePaused),
+        orderRefreshCooldownSec: typeof parsed.orderRefreshCooldownSec === 'number' ? Math.max(0, parsed.orderRefreshCooldownSec) : 0,
         orders: orders.length > 0 ? orders : fresh.orders,
         ordersCompleted,
         totalOrdersCompleted: typeof parsed.totalOrdersCompleted === 'number' ? Math.max(ordersCompleted, Math.floor(parsed.totalOrdersCompleted)) : ordersCompleted,
         mergesCompleted,
         totalMergesCompleted: typeof parsed.totalMergesCompleted === 'number' ? Math.max(mergesCompleted, Math.floor(parsed.totalMergesCompleted)) : mergesCompleted,
+        bestCombo: typeof parsed.bestCombo === 'number' ? Math.max(0, Math.floor(parsed.bestCombo)) : 0,
         totalUpgradesBought: typeof parsed.totalUpgradesBought === 'number'
           ? Math.max(0, Math.floor(parsed.totalUpgradesBought))
           : Object.values(upgrades).reduce((a, b) => a + b, 0),
@@ -1296,6 +1493,8 @@ export class GameEngine {
         activeThemeIndex: typeof parsed.activeThemeIndex === 'number'
           ? Math.abs(Math.floor(parsed.activeThemeIndex)) % BRANCH_THEMES.length
           : (branchCount - 1) % BRANCH_THEMES.length,
+        branchElapsedSec: typeof parsed.branchElapsedSec === 'number' ? Math.max(0, parsed.branchElapsedSec) : 0,
+        fastestBranchSec: typeof parsed.fastestBranchSec === 'number' && parsed.fastestBranchSec > 0 ? parsed.fastestBranchSec : null,
         feverProgress: typeof parsed.feverProgress === 'number' ? Math.max(0, Math.min(FEVER_THRESHOLD, parsed.feverProgress)) : 0,
         feverRemainingSec: typeof parsed.feverRemainingSec === 'number' ? Math.max(0, parsed.feverRemainingSec) : 0,
         boostRemainingSec: typeof parsed.boostRemainingSec === 'number' ? Math.max(0, parsed.boostRemainingSec) : 0,
@@ -1305,6 +1504,7 @@ export class GameEngine {
         bgmMuted: Boolean(parsed.bgmMuted),
         locale: fresh.locale,
       };
+      this.lockedCellIdx = -1;
       return true;
     } catch {
       return false;

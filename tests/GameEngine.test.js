@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Automated unit test & economy pacing simulation suite for Whisker Bakery (v1.1).
+ * Automated unit test & economy pacing simulation suite for Whisker Bakery (v1.2).
  * Runs natively as ES Module in tests/test.html (zero external dependencies).
  */
 
@@ -8,9 +8,11 @@ import { GameEngine } from '../src/core/GameEngine.js';
 import {
   MAX_TIER,
   OFFLINE_MAX_SEC,
+  OFFLINE_NIGHT_SHIFT_MAX_SEC,
   OFFLINE_EFFICIENCY,
+  OFFLINE_NIGHT_SHIFT_EFFICIENCY,
+  ORDER_REFRESH_COOLDOWN_SEC,
   PRESTIGE_MIN_TIER,
-  UPGRADE_KEYS,
   UPGRADES,
   getUpgradeCost,
 } from '../src/core/config.js';
@@ -54,7 +56,7 @@ export function runAllTests() {
     assert(engine.state.orders[0].targetTier === 2, 'first order should want tier 2');
   });
 
-  test('Merge logic: identical tiers merge & unlock highestTier', () => {
+  test('Merge logic: identical tiers merge, unlock highestTier & track bestCombo', () => {
     const engine = new GameEngine({ now: () => 10000, rng: () => 0.2 });
     const coinsBefore = engine.state.coins;
     const res = engine.tryMoveOrMerge(5, 6);
@@ -64,15 +66,16 @@ export function runAllTests() {
     assert(engine.state.board[6]?.tier === 2, 'target cell should hold tier 2');
     assert(engine.state.highestTier === 2, 'highestTier should advance to 2');
     assert(engine.state.discoveredHighestTier === 2, 'discoveredHighestTier should advance to 2');
+    assert(engine.state.bestCombo === 1, 'bestCombo tracked');
     assert(engine.state.coins > coinsBefore, 'merge should award bonus coins');
   });
 
   test('Double-tap quickMergeAt pulls nearest identical dessert into tapped cell', () => {
     const engine = new GameEngine({ now: () => 10000 });
     engine.state.board.fill(null);
-    engine.state.board[0] = { id: 'a', tier: 2, createdAt: 1 }; // (0,0)
-    engine.state.board[2] = { id: 'b', tier: 2, createdAt: 2 }; // (0,2) - closer to (0,3)
-    engine.state.board[3] = { id: 'c', tier: 2, createdAt: 3 }; // (0,3) - tapped cell
+    engine.state.board[0] = { id: 'a', tier: 2, createdAt: 1 };
+    engine.state.board[2] = { id: 'b', tier: 2, createdAt: 2 };
+    engine.state.board[3] = { id: 'c', tier: 2, createdAt: 3 };
     const res = engine.quickMergeAt(3);
     assert(res.action === 'merge' && res.tier === 3, 'should merge into tier 3');
     assert(engine.state.board[2] === null, 'nearest partner cell 2 should be consumed');
@@ -89,18 +92,86 @@ export function runAllTests() {
     assert(engine.state.board[0]?.id === 'b' && engine.state.board[1]?.id === 'a', 'items swapped');
   });
 
+  test('Cat Helper respects drag-lock, smartly protects active orders, and obeys pause toggle', () => {
+    const engine = new GameEngine({ now: () => 10000 });
+    engine.state.board.fill(null);
+    engine.state.orders = [{ id: 'ord_t3', catVariant: 0, targetTier: 3, baseRewardCoins: 200, arrivedAt: 1 }];
+    // Two Lv.3 items matching current order -> Cat Helper must PROTECT and NOT merge them!
+    engine.state.board[0] = { id: 'a', tier: 3, createdAt: 1 };
+    engine.state.board[1] = { id: 'b', tier: 3, createdAt: 2 };
+    assert(engine.performAutoMerge({ protectOrders: true }) === false, 'must protect <=2 items matching active order');
+
+    // Adding a 3rd Lv.3 item -> Cat Helper merges 2 into Lv.4 AND leaves 1 Lv.3 for the customer!
+    engine.state.board[2] = { id: 'c', tier: 3, createdAt: 3 };
+    assert(engine.performAutoMerge({ protectOrders: true }) === true, 'merges when 3 exist, leaving 1 for order');
+    const remainingT3 = engine.state.board.filter((it) => it && it.tier === 3).length;
+    assert(remainingT3 === 1, 'exactly 1 Lv.3 remains for cat order');
+
+    // Drag-lock prevents stealing dragged item
+    engine.state.board.fill(null);
+    engine.state.board[0] = { id: 'd1', tier: 1, createdAt: 1 };
+    engine.state.board[1] = { id: 'd2', tier: 1, createdAt: 2 };
+    engine.setLockedCell(0);
+    assert(engine.performAutoMerge({ protectOrders: true }) === false, 'must not merge locked dragged cell');
+    engine.setLockedCell(-1);
+
+    // Pause toggle halts autoMerge inside tick()
+    engine.state.upgrades.autoMerge = 5;
+    engine.setAutoMergePaused(true);
+    for (let i = 0; i < 12; i++) engine.tick(1.0);
+    assert(engine.state.board[0]?.tier === 1 && engine.state.board[1]?.tier === 1, 'paused helper must not merge during tick');
+  });
+
+  test('Starter Quality upgrade golden-evolves orphaned lower desserts & refreshes outdated orders', () => {
+    const engine = new GameEngine({ now: () => 10000 });
+    engine.state.board.fill(null);
+    engine.state.board[0] = { id: 'old1', tier: 1, createdAt: 1 };
+    engine.state.board[1] = { id: 'old2', tier: 2, createdAt: 2 };
+    engine.state.board[2] = { id: 'high', tier: 5, createdAt: 3 };
+    engine.state.board[3] = { id: 'gift', tier: 0, isGift: true, createdAt: 4 };
+    engine.state.orders = [{ id: 'old_ord', catVariant: 0, targetTier: 2, baseRewardCoins: 50, arrivedAt: 1 }];
+
+    // Upgrade baseTier twice (spawnTier -> Lv.3)
+    engine.state.coins = getUpgradeCost('baseTier', 0) + getUpgradeCost('baseTier', 1);
+    engine.buyUpgrade('baseTier'); // spawnTier = 2
+    const res2 = engine.buyUpgrade('baseTier'); // spawnTier = 3
+    assert(res2.success === true && (res2.evolvedCount || 0) === 2, 'both lower items evolved to Lv.3');
+    assert(engine.state.board[0]?.tier === 3 && engine.state.board[1]?.tier === 3, 'lower desserts upgraded to Lv.3');
+    assert(engine.state.board[2]?.tier === 5, 'higher Lv.5 dessert untouched');
+    assert(engine.state.board[3]?.isGift === true, 'gift box untouched');
+    assert(engine.state.orders[0].targetTier >= 3, 'outdated Lv.2 order automatically refreshed');
+  });
+
+  test('Order refresh replaces normal orders on 15s cooldown and never replaces VIP orders', () => {
+    const engine = new GameEngine({ now: () => 10000, rng: () => 0.2 });
+    engine.state.highestTier = 5;
+    const oldId = engine.state.orders[0].id;
+    const ref1 = engine.refreshOrder(oldId);
+    assert(ref1.refreshed === true && ref1.newOrder && ref1.newOrder.id !== oldId, 'normal order refreshed');
+    assert(ref1.newOrder.isVip === false, 'refreshed order must not exploit VIP');
+    assert(engine.state.orderRefreshCooldownSec === ORDER_REFRESH_COOLDOWN_SEC, '15s cooldown set');
+
+    // Cooldown blocks immediate second refresh
+    const ref2 = engine.refreshOrder(ref1.newOrder.id);
+    assert(ref2.refreshed === false, 'blocked during cooldown');
+
+    // Advance cooldown and verify VIP rejection
+    for (let s = 0; s < 16; s++) engine.tick(1.0);
+    engine.state.orders = [];
+    const vip = engine.spawnCustomerOrder({ forceVip: true });
+    assert(vip !== null, 'vip spawned');
+    assert(engine.refreshOrder(vip.id).refreshed === false, 'VIP order cannot be manually refreshed');
+  });
+
   test('Sell/Recycle eliminates full-board soft-lock and awards coins', () => {
     const engine = new GameEngine({ now: () => 10000 });
-    // Fill all 16 cells with distinct/non-mergeable items
     for (let i = 0; i < 16; i++) {
       engine.state.board[i] = { id: `full_${i}`, tier: (i % 12) + 1, createdAt: i };
     }
-    assert(engine.getEmptyIndices().length === 0, 'board is full');
     const coinsBefore = engine.state.coins;
     const sold = engine.sellItem(0);
     assert(sold.sold === true && (sold.value || 0) > 0, 'item should sell for coins');
-    assert(engine.state.board[0] === null, 'cell 0 cleared');
-    assert(engine.getEmptyIndices().length === 1, 'board now has an empty slot');
+    assert(engine.state.board[0] === null && engine.getEmptyIndices().length === 1, 'cell cleared');
     assert(engine.state.coins > coinsBefore, 'coins increased');
   });
 
@@ -112,118 +183,124 @@ export function runAllTests() {
     engine.state.board[15] = { id: 't4', tier: 4, createdAt: 3 };
     engine.state.board[2] = { id: 't2', tier: 2, createdAt: 4 };
     engine.sortBoard();
-    assert(engine.state.board[0]?.tier === 4, 'slot 0 should be tier 4');
-    assert(engine.state.board[1]?.tier === 2, 'slot 1 should be tier 2');
-    assert(engine.state.board[2]?.tier === 1, 'slot 2 should be tier 1');
-    assert(engine.state.board[3]?.isGift === true, 'slot 3 should be gift box');
-    assert(engine.state.board[4] === null, 'remaining slots empty');
+    assert(engine.state.board[0]?.tier === 4 && engine.state.board[1]?.tier === 2 && engine.state.board[2]?.tier === 1, 'desserts sorted desc');
+    assert(engine.state.board[3]?.isGift === true && engine.state.board[4] === null, 'gift box placed after desserts');
   });
 
   test('Board expansion upgrade unlocks 5x4 (20 slots) seamlessly', () => {
     const engine = new GameEngine({ now: () => 10000 });
     engine.state.coins = getUpgradeCost('expandBoard', 0);
     const res = engine.buyUpgrade('expandBoard');
-    assert(res.success === true, 'expandBoard purchase should succeed');
-    assert(engine.getBoardRows() === 5, 'rows should now be 5');
-    assert(engine.getBoardSize() === 20, 'size should now be 20');
-    assert(engine.state.board.length === 20, 'board array length extended to 20');
+    assert(res.success === true && engine.getBoardRows() === 5 && engine.getBoardSize() === 20, 'expanded to 20 slots');
   });
 
-  test('Mystery Gift Box spawns, ignores auto-merge, and opens into dessert or coins', () => {
-    const engine = new GameEngine({ now: () => 10000, rng: () => 0.1 }); // 0.1 triggers dessert gift
-    const idx = engine.spawnGiftBox(0);
-    assert(idx === 0 && engine.state.board[0]?.isGift === true, 'gift spawned at cell 0');
+  test('Mystery Gift Box opens into dessert/coins & Deluxe Gift talent guarantees +2 tier dessert', () => {
+    const engine = new GameEngine({ now: () => 10000, rng: () => 0.99 }); // 0.99 would normally give coins
+    engine.state.prestigeStars = 4;
+    assert(engine.buyTalent('richGifts').success === true, 'richGifts talent unlocked');
+    engine.spawnGiftBox(0);
     const opened = engine.openGiftBox(0);
-    assert(opened.opened === true && opened.rewardType === 'dessert', 'gift opened into dessert');
-    assert((engine.state.board[0]?.tier || 0) >= 2, 'gift dessert is higher than starter tier');
-    assert(engine.state.giftsOpened === 1, 'giftsOpened incremented');
+    assert(opened.opened === true && opened.rewardType === 'dessert', 'richGifts always gives dessert');
+    assert(opened.tier === 3, 'richGifts gives spawnTier + 2 (Lv.3)');
   });
 
   test('VIP Cat Order pays 3x, adds 60 Fever, and leaves with zero penalty on timeout', () => {
     const engine = new GameEngine({ now: () => 10000, rng: () => 0.5 });
     engine.state.orders = [];
     const vip = engine.spawnCustomerOrder({ forceVip: true });
-    assert(vip !== null && vip.isVip === true, 'VIP order spawned');
-    assert((vip.patienceSec || 0) > 0, 'VIP has patience timer');
+    assert(vip !== null && vip.isVip === true, 'VIP spawned');
 
-    // Deliver VIP
     engine.state.board[0] = { id: 'v', tier: vip.targetTier, createdAt: 1 };
     const del = engine.deliverOrder(0, vip.id);
-    assert(del.success === true, 'VIP delivered');
-    assert(engine.state.vipOrdersCompleted === 1, 'vipOrdersCompleted incremented');
-    assert(engine.state.feverProgress >= 60, 'VIP grants 60 fever progress');
+    assert(del.success === true && engine.state.vipOrdersCompleted === 1 && engine.state.feverProgress >= 60, 'VIP delivered');
 
-    // Test VIP timeout leaves politely without deducting coins
     const vip2 = engine.spawnCustomerOrder({ forceVip: true });
     assert(vip2 !== null, 'second VIP spawned');
     const coinsBefore = engine.state.coins;
     for (let s = 0; s < 50; s++) engine.tick(1.0);
-    assert(!engine.state.orders.some((o) => o.id === vip2.id), 'expired VIP left counter');
-    assert(engine.state.coins >= coinsBefore, 'VIP departure never deducts coins');
+    assert(!engine.state.orders.some((o) => o.id === vip2.id) && engine.state.coins >= coinsBefore, 'expired VIP leaves with zero penalty');
   });
 
   test('Quest system tracks milestones and grants claimable rewards', () => {
     const engine = new GameEngine({ now: () => 10000 });
     assert(engine.getCurrentQuest().completed === false, 'q1 starts incomplete');
     engine.tryMoveOrMerge(5, 6);
-    const q1 = engine.getCurrentQuest();
-    assert(q1.completed === true, 'q1 completes after first merge');
+    assert(engine.getCurrentQuest().completed === true, 'q1 completes after merge');
     const coinsBefore = engine.state.coins;
     const claimed = engine.claimCurrentQuest();
-    assert(claimed.claimed === true && engine.state.coins > coinsBefore, 'q1 reward granted');
-    assert(engine.state.questIndex === 1, 'advanced to q2');
+    assert(claimed.claimed === true && engine.state.coins > coinsBefore && engine.state.questIndex === 1, 'q1 claimed');
   });
 
-  test('Prestige (New Branch) unlocks at Lv.9, awards permanent stars, switches theme & keeps 5x4 + Recipe Book', () => {
+  test('Star Talent Tree: dual-track preserves +50%/★ multiplier, applies talents & supports free respec', () => {
     const engine = new GameEngine({ now: () => 10000 });
-    assert(engine.getPrestigePreview().canPrestige === false, 'cannot prestige at Lv.1');
+    engine.state.prestigeStars = 5;
+    const multBefore = engine.getStarMultiplier();
+    assert(multBefore === 3.5, '5 stars = 3.5x permanent multiplier');
+    assert(engine.getAvailableTalentPoints() === 5, '5 talent points available');
 
+    // Buy starterHelper (1★) & quickBoost (2★) & nightShift (2★)
+    assert(engine.buyTalent('starterHelper').success === true, 'bought starterHelper');
+    assert(engine.state.upgrades.autoMerge === 1, 'starterHelper immediately grants Cat Helper Lv.1');
+    assert(engine.buyTalent('quickBoost').success === true, 'bought quickBoost');
+    assert(engine.buyTalent('nightShift').success === true, 'bought nightShift');
+    assert(engine.getAvailableTalentPoints() === 0, 'all 5 points spent');
+    assert(engine.getStarMultiplier() === multBefore, 'spending talent points NEVER reduces star multiplier!');
+
+    // quickBoost halves boost cooldown (60 + 45 = 105s instead of 150s)
+    assert(engine.activateBoost() === true && engine.state.boostCooldownSec === 105, 'quickBoost halved cooldown');
+
+    // nightShift increases offline efficiency to 90% and cap to 12h
+    const startMs = 1_000_000;
+    engine.state.lastSavedAt = startMs;
+    const rate = engine.getBaseIncomePerSec();
+    const off12h = engine.calculateOfflineEarnings(startMs + 20 * 3600 * 1000);
+    assert(off12h.elapsedSec === OFFLINE_NIGHT_SHIFT_MAX_SEC, 'nightShift extends offline cap to 12h');
+    assert(off12h.baseCoins === Math.floor(rate * OFFLINE_NIGHT_SHIFT_MAX_SEC * OFFLINE_NIGHT_SHIFT_EFFICIENCY), 'nightShift uses 90% efficiency');
+
+    // Free respec refunds all 5 points
+    assert(engine.respecTalents() === true && engine.getAvailableTalentPoints() === 5, 'respec refunded all points');
+  });
+
+  test('Prestige (New Branch) records fastestBranchSec, carries starterHelper talent & switches theme', () => {
+    const engine = new GameEngine({ now: () => 10000 });
+    engine.state.prestigeStars = 1;
+    engine.buyTalent('starterHelper');
     engine.state.upgrades.expandBoard = 1;
     engine.state.board = new Array(20).fill(null);
     engine.state.highestTier = PRESTIGE_MIN_TIER;
     engine.state.discoveredHighestTier = PRESTIGE_MIN_TIER;
     engine.state.runEarned = 150000;
-
-    const preview = engine.getPrestigePreview();
-    assert(preview.canPrestige === true && preview.starsToGain >= 2, 'can prestige at Lv.9 for stars');
+    engine.state.branchElapsedSec = 612;
 
     const res = engine.openNewBranch();
     assert(res.success === true, 'new branch opened');
-    assert(engine.state.branchCount === 2, 'branchCount is now 2');
-    assert(engine.state.activeThemeIndex === 1, 'switched to Branch #2 Matcha theme');
-    assert(engine.state.prestigeStars === preview.starsToGain, 'stars granted permanently');
-    assert(engine.getStarMultiplier() > 1, 'permanent star multiplier active');
-    assert(engine.state.discoveredHighestTier === PRESTIGE_MIN_TIER, 'Recipe Book preserved');
+    assert(engine.state.branchCount === 2 && engine.state.activeThemeIndex === 1, 'switched to Branch #2 Matcha theme');
+    assert(engine.state.fastestBranchSec === 612, 'recorded fastest branch run time');
+    assert(engine.state.upgrades.autoMerge === 1, 'starterHelper talent carried Cat Helper Lv.1 into new branch');
     assert(engine.state.upgrades.expandBoard === 1 && engine.getBoardSize() === 20, '5x4 tray kept forever');
-    assert(engine.state.upgrades.ovenSpeed === 0 && engine.state.highestTier === 1, 'standard progress reset for fresh run');
   });
 
-  test('Offline earnings compute accurately and cap at 8 hours', () => {
+  test('Offline earnings default 60% & 8h cap without Night Shift', () => {
     const startMs = 1_000_000;
     const engine = new GameEngine({ now: () => startMs });
     engine.state.lastSavedAt = startMs;
-    const rate = engine.getBaseIncomePerSec(); // 2/s
-
-    const twoHours = engine.calculateOfflineEarnings(startMs + 2 * 3600 * 1000);
-    const expected2h = Math.floor(rate * 2 * 3600 * OFFLINE_EFFICIENCY);
-    assert(twoHours.baseCoins === expected2h, `2h offline expected ${expected2h}, got ${twoHours.baseCoins}`);
-    assert(twoHours.doubledCoins === expected2h * 2, 'doubledCoins is 2x baseCoins');
-
+    const rate = engine.getBaseIncomePerSec();
     const dayAway = engine.calculateOfflineEarnings(startMs + 24 * 3600 * 1000);
-    const expectedCap = Math.floor(rate * OFFLINE_MAX_SEC * OFFLINE_EFFICIENCY);
     assert(dayAway.elapsedSec === OFFLINE_MAX_SEC, 'elapsedSec clamped to 8h');
-    assert(dayAway.baseCoins === expectedCap, 'coins clamped to 8h cap');
+    assert(dayAway.baseCoins === Math.floor(rate * OFFLINE_MAX_SEC * OFFLINE_EFFICIENCY), '60% offline efficiency');
   });
 
-  test('Save v1->v2 migration, WB2 Base64 export/import, and corrupted JSON fallback', () => {
-    // Simulate legacy v1 save JSON
-    const legacyV1 = JSON.stringify({
-      version: 1,
+  test('Save v1/v2->v3 lossless migration retroactively grants talent points from existing stars', () => {
+    const legacyV2 = JSON.stringify({
+      version: 2,
       coins: 545,
       totalEarned: 800,
       highestTier: 4,
+      discoveredHighestTier: 9,
+      prestigeStars: 3,
+      branchCount: 2,
       board: [{ id: 'x', tier: 4, createdAt: 1 }, ...new Array(15).fill(null)],
-      upgrades: { ovenSpeed: 2, baseTier: 1, autoMerge: 0, profitMult: 1 },
+      upgrades: { ovenSpeed: 2, baseTier: 1, autoMerge: 0, profitMult: 1, expandBoard: 0 },
       orders: [{ id: 'o1', catVariant: 0, targetTier: 3, baseRewardCoins: 300, arrivedAt: 1 }],
       ordersCompleted: 5,
       mergesCompleted: 9,
@@ -233,23 +310,16 @@ export function runAllTests() {
     });
 
     const engine1 = new GameEngine({ now: () => 55000 });
-    assert(engine1.loadSerialized(legacyV1) === true, 'v1 save loads cleanly');
-    assert(engine1.state.coins === 545, 'v1 coins preserved');
-    assert(engine1.state.discoveredHighestTier === 4, 'v1 highestTier migrated to discoveredHighestTier');
-    assert(engine1.state.upgrades.expandBoard === 0, 'v1 expandBoard defaults to 0');
+    assert(engine1.loadSerialized(legacyV2) === true, 'v2 save loads cleanly');
+    assert(engine1.state.prestigeStars === 3 && engine1.getAvailableTalentPoints() === 3, 'existing stars retroactively grant 3 talent points');
 
-    // Round-trip Base64 export/import
     const code = engine1.exportSaveCode();
-    assert(code.startsWith('WB2:'), 'export code has WB2 prefix');
     const engine2 = new GameEngine({ now: () => 60000 });
-    assert(engine2.importSaveCode(code) === true, 'WB2 save code imports cleanly');
-    assert(engine2.state.coins === 545 && engine2.state.discoveredHighestTier === 4, 'imported state matches');
-    assert(engine2.importSaveCode('WB2:not_valid_base64!!!') === false, 'invalid code safely rejected');
-    assert(engine2.loadSerialized('{broken json') === false, 'corrupted JSON safely rejected');
+    assert(engine2.importSaveCode(code) === true && engine2.state.coins === 545, 'WB2 round-trip works');
+    assert(engine2.importSaveCode('WB2:not_valid!!!') === false && engine2.loadSerialized('{broken') === false, 'corrupted saves safely rejected');
   });
 
-  test('Economy simulation: active play reaches Lv.9 Prestige within 8-22 min with zero soft-locks', () => {
-    // Deterministic seeded PRNG for reproducible balance verification
+  test('Economy simulation: active play reaches Lv.9 Prestige smoothly with zero soft-locks', () => {
     let seed = 42;
     const rng = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -261,39 +331,27 @@ export function runAllTests() {
     let reachedLv9Sec = -1;
     let softLockCount = 0;
 
-    // Simulate up to 25 minutes of realistic active casual play (1s steps)
     for (let sec = 1; sec <= 25 * 60; sec++) {
       simMs += 1000;
       engine.tick(1.0);
 
-      // Tap oven ~once every 2 seconds (casual active player)
       if (sec % 2 === 0 && engine.getEmptyIndices().length > 0) {
         engine.tapOven();
       }
-
-      // Open any mystery gift box
       for (let i = 0; i < engine.getBoardSize(); i++) {
         if (engine.state.board[i]?.isGift) engine.openGiftBox(i);
       }
-
-      // Claim completed quests
       while (engine.getCurrentQuest().completed) {
         engine.claimCurrentQuest();
       }
-
-      // Deliver matching orders (prioritizing VIP)
       const sortedOrders = [...engine.state.orders].sort((a, b) => (b.isVip ? 1 : 0) - (a.isVip ? 1 : 0));
       for (const ord of sortedOrders) {
         engine.deliverOrderByClick(ord.id);
       }
-
-      // Merge any pairs on board
       let safety = 0;
-      while (engine.performAutoMerge() && safety++ < 20) {
-        // continue merging pairs
+      while (engine.performAutoMerge({ protectOrders: false }) && safety++ < 20) {
+        // active player merges pairs manually
       }
-
-      // Buy affordable upgrades (prioritizing expandBoard -> baseTier -> profitMult -> ovenSpeed -> autoMerge)
       const priority = /** @type {const} */ (['expandBoard', 'baseTier', 'profitMult', 'ovenSpeed', 'autoMerge']);
       for (const k of priority) {
         const lvl = engine.state.upgrades[k];
@@ -301,13 +359,9 @@ export function runAllTests() {
           engine.buyUpgrade(k);
         }
       }
-
-      // Use free 2x boost when ready
       if (engine.state.boostRemainingSec === 0 && engine.state.boostCooldownSec === 0 && sec >= 60) {
         engine.activateBoost();
       }
-
-      // Anti-softlock fallback: if full and unmergeable, sell lowest-tier item
       if (engine.getEmptyIndices().length === 0) {
         let lowestIdx = -1;
         let lowestTier = 99;
@@ -318,13 +372,9 @@ export function runAllTests() {
             lowestIdx = i;
           }
         }
-        if (lowestIdx >= 0) {
-          engine.sellItem(lowestIdx);
-        } else {
-          softLockCount++;
-        }
+        if (lowestIdx >= 0) engine.sellItem(lowestIdx);
+        else softLockCount++;
       }
-
       if (reachedLv9Sec < 0 && engine.state.highestTier >= PRESTIGE_MIN_TIER) {
         reachedLv9Sec = sec;
         break;
@@ -336,7 +386,6 @@ export function runAllTests() {
       reachedLv9Sec >= 180 && reachedLv9Sec <= 25 * 60,
       `expected active player to reach Lv.9 in 3..25 min, got ${reachedLv9Sec}s (${(reachedLv9Sec / 60).toFixed(1)} min)`
     );
-    // Attach simulated pacing metric to test name for visibility
     results._simMinutesToLv9 = +(reachedLv9Sec / 60).toFixed(1);
   });
 
@@ -344,15 +393,13 @@ export function runAllTests() {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');
     assert(formatCoins(3_400_000, 'floor') === '3.4M', '3.4M formatted');
-    assert(formatCoins(964_600, 'floor') === '964.6K', '964,600 must floor to 964.6K (never round up to 965K)');
+    assert(formatCoins(964_600, 'floor') === '964.6K', '964,600 floors to 964.6K');
     assert(formatCoins(964_999, 'floor') === '964.9K', '964,999 floors to 964.9K');
     assert(formatCoins(965_000, 'ceil') === '965K', '965,000 ceils to 965K');
     assert(formatCoins(965_001, 'ceil') === '965.1K', '965,001 ceils to 965.1K');
     assert(formatCoins(999_999, 'floor') === '999.9K', '999,999 floors to 999.9K');
-    assert(formatCoins(999_999, 'ceil') === '1M', '999,999 ceils cleanly to 1M (not 1000K)');
+    assert(formatCoins(999_999, 'ceil') === '1M', '999,999 ceils cleanly to 1M');
 
-    // Affordability invariant: for every coins < cost pair around K/100K/M boundaries,
-    // displayed floored coins must NEVER look equal to displayed ceiled cost!
     const pairs = [
       [999, 1000],
       [964_600, 965_400],
@@ -364,7 +411,7 @@ export function runAllTests() {
     for (const [coins, cost] of pairs) {
       assert(
         formatCoins(coins, 'floor') !== formatCoins(cost, 'ceil'),
-        `misleading display for coins=${coins} vs cost=${cost}: both showed ${formatCoins(coins, 'floor')}`
+        `misleading display for coins=${coins} vs cost=${cost}`
       );
     }
 

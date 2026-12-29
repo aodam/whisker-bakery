@@ -1,14 +1,13 @@
 // @ts-check
 /**
- * Unified Pointer Events controller for mouse & touch interaction on the Canvas (v1.1).
+ * Unified Pointer + Keyboard controller for Whisker Bakery (v1.2).
  * Supports:
- * - Dragging desserts to merge / move / swap
- * - Double-click / double-tap a dessert to quick-merge with its nearest identical partner
- * - Dragging a dessert to the Recycle/Sell Bin to sell for coins
- * - Tapping a Mystery Gift Box to pop it open
- * - Tapping the Sort button to organize the tray by tier
- * - Dragging or tapping a Cat Customer card to deliver matching dessert
- * - Tapping the Magic Oven button to accelerate baking
+ * - Dragging desserts (with engine drag-lock so Cat Helper never steals dragged items!)
+ * - Double-click / double-tap quick merge
+ * - Dragging a dessert to the Recycle/Sell Bin
+ * - Tapping Mystery Gift Box, Sort button, Magic Oven, Cat Order & Order Refresh (↻)
+ * - Desktop hover tooltip tracking
+ * - PC Keyboard shortcuts: Space (Oven), S (Sort), M (Mute SFX), B (Toggle Music)
  */
 
 export class InputController {
@@ -17,12 +16,14 @@ export class InputController {
    * @param {import('../core/GameEngine.js').GameEngine} engine
    * @param {import('./CanvasRenderer.js').CanvasRenderer} renderer
    * @param {import('./SoundSynth.js').SoundSynth} sound
+   * @param {{ onAudioToggle?: () => void }} [hooks]
    */
-  constructor(canvas, engine, renderer, sound) {
+  constructor(canvas, engine, renderer, sound, hooks = {}) {
     this.canvas = canvas;
     this.engine = engine;
     this.renderer = renderer;
     this.sound = sound;
+    this.hooks = hooks;
 
     /** @type {number | null} */
     this._activePointerId = null;
@@ -34,11 +35,15 @@ export class InputController {
     this._onDown = this._handleDown.bind(this);
     this._onMove = this._handleMove.bind(this);
     this._onUp = this._handleUp.bind(this);
+    this._onLeave = this._handleLeave.bind(this);
+    this._onKeyDown = this._handleKeyDown.bind(this);
 
     canvas.addEventListener('pointerdown', this._onDown);
+    canvas.addEventListener('pointerleave', this._onLeave);
     window.addEventListener('pointermove', this._onMove);
     window.addEventListener('pointerup', this._onUp);
     window.addEventListener('pointercancel', this._onUp);
+    window.addEventListener('keydown', this._onKeyDown);
   }
 
   /**
@@ -74,11 +79,25 @@ export class InputController {
   /**
    * @param {{ x: number, y: number }} pt
    */
+  _hitOrderRefresh(pt) {
+    for (const slot of this.renderer.layout.orderRects) {
+      if (slot.refreshRect && this._inRect(pt, slot.refreshRect)) return slot.orderId;
+    }
+    return null;
+  }
+
+  /**
+   * @param {{ x: number, y: number }} pt
+   */
   _hitOrder(pt) {
     for (const slot of this.renderer.layout.orderRects) {
       if (this._inRect(pt, slot.rect)) return slot.orderId;
     }
     return null;
+  }
+
+  _handleLeave() {
+    this.renderer.hoverCellIdx = -1;
   }
 
   /**
@@ -106,7 +125,16 @@ export class InputController {
       return;
     }
 
-    // 3. Tap Cat Customer card to auto-deliver matching dessert
+    // 3. Order Refresh (↻) button on normal order card (check BEFORE card tap-to-deliver!)
+    const refreshOrderId = this._hitOrderRefresh(pt);
+    if (refreshOrderId) {
+      const res = this.engine.refreshOrder(refreshOrderId);
+      if (res.refreshed) this.sound.playSort();
+      else this.sound.playError();
+      return;
+    }
+
+    // 4. Tap Cat Customer card to auto-deliver matching dessert
     const orderId = this._hitOrder(pt);
     if (orderId) {
       const res = this.engine.deliverOrderByClick(orderId);
@@ -114,13 +142,12 @@ export class InputController {
       return;
     }
 
-    // 4. Board cell interaction (Gift Box tap OR Dessert drag/double-tap)
+    // 5. Board cell interaction (Gift Box tap OR Dessert drag/double-tap)
     const cellIdx = this._hitCell(pt);
     if (cellIdx >= 0) {
       const item = this.engine.state.board[cellIdx];
       if (!item) return;
 
-      // Tap Mystery Gift Box to pop it open immediately!
       if (item.isGift) {
         const res = this.engine.openGiftBox(cellIdx);
         if (res.opened) this.sound.playGiftOpen();
@@ -128,6 +155,8 @@ export class InputController {
       }
 
       this._activePointerId = e.pointerId;
+      this.engine.setLockedCell(cellIdx);
+      this.renderer.hoverCellIdx = -1;
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -149,9 +178,17 @@ export class InputController {
    * @param {PointerEvent} e
    */
   _handleMove(e) {
-    if (this._activePointerId === null || e.pointerId !== this._activePointerId) return;
-    if (!this.renderer.dragState) return;
     const pt = this._getPoint(e);
+
+    // Passive mouse hover tracking for live dessert income tooltip
+    if (this._activePointerId === null) {
+      if (e.pointerType === 'mouse' || !e.pointerType) {
+        this.renderer.hoverCellIdx = this._hitCell(pt);
+      }
+      return;
+    }
+
+    if (e.pointerId !== this._activePointerId || !this.renderer.dragState) return;
     this.renderer.dragState.x = pt.x;
     this.renderer.dragState.y = pt.y;
     this.renderer.dragState.hoverCell = this._hitCell(pt);
@@ -167,6 +204,7 @@ export class InputController {
     const drag = this.renderer.dragState;
     this._activePointerId = null;
     this.renderer.dragState = null;
+    this.engine.setLockedCell(-1);
     if (!drag) return;
 
     const pt = this._getPoint(e);
@@ -212,6 +250,40 @@ export class InputController {
         this._lastTapCell = drag.cellIdx;
         this._lastTapTime = now;
       }
+    }
+  }
+
+  /**
+   * PC Keyboard shortcuts (ignored while typing in text inputs or when a modal is open).
+   * @param {KeyboardEvent} e
+   */
+  _handleKeyDown(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = /** @type {HTMLElement | null} */ (document.activeElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    // Ignore when any modal dialog is open
+    if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      this.sound.unlock();
+      const res = this.engine.tapOven();
+      if (res.boardFull) this.sound.playError();
+      else this.sound.playOvenTap();
+    } else if (e.code === 'KeyS') {
+      this.sound.unlock();
+      this.engine.sortBoard();
+      this.sound.playSort();
+    } else if (e.code === 'KeyM') {
+      const next = !this.engine.state.muted;
+      this.engine.setMuted(next);
+      this.sound.setMuted(next);
+      this.hooks.onAudioToggle?.();
+    } else if (e.code === 'KeyB') {
+      const next = !this.engine.state.bgmMuted;
+      this.engine.setBgmMuted(next);
+      this.sound.setBgmMuted(next);
+      this.hooks.onAudioToggle?.();
     }
   }
 }

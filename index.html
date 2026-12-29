@@ -29,7 +29,10 @@
 
       <div class="header-actions">
         <button id="btn-boost" class="pill-btn boost-btn ready" type="button">⚡ 2× Boost</button>
-        <button id="btn-recipes" class="pill-btn" type="button">📖 Recipes</button>
+        <button id="btn-recipes" class="pill-btn archive-btn" type="button">
+          <span id="btn-recipes-label">📖 Archive</span>
+          <span id="recipes-talent-badge" class="talent-dot hidden">0</span>
+        </button>
         <button id="btn-lang" class="pill-btn compact" type="button">中文</button>
         <button id="btn-bgm" class="pill-btn compact" type="button" aria-label="Toggle Music">🎵</button>
         <button id="btn-mute" class="pill-btn compact" type="button" aria-label="Toggle Sound">🔊</button>
@@ -49,7 +52,7 @@
       </button>
     </div>
 
-    <!-- Main Play Area (Two-column on desktop, single-screen zero-scroll + bottom drawer on mobile) -->
+    <!-- Main Play Area -->
     <main class="main-layout">
       <section id="stage-wrap" class="stage-wrap">
         <canvas id="game-canvas"></canvas>
@@ -72,7 +75,7 @@
         <div id="ui-upgrades-list" class="upgrades-list"></div>
 
         <div class="panel-footer-actions">
-          <button id="btn-prestige" class="prestige-btn" type="button" disabled>🔒 Reach Lv.9</button>
+          <button id="btn-prestige" class="prestige-btn" type="button" disabled>🔒 Lv.9 → Branch #2</button>
           <button id="btn-data" class="text-btn" type="button">⚙ Save &amp; Settings</button>
         </div>
       </aside>
@@ -105,14 +108,46 @@
     </div>
   </div>
 
-  <!-- Recipe Book Modal -->
+  <!-- 3-Tab Bakery Archive Modal (Recipes | Talents | Stats) -->
   <div id="modal-recipes" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h3 id="modal-recipes-title">📖 Recipes</h3>
+        <div class="archive-tabs" role="tablist">
+          <button id="tab-recipes" class="tab-btn active" type="button" role="tab">📖 Recipes</button>
+          <button id="tab-talents" class="tab-btn" type="button" role="tab">
+            <span id="tab-talents-label">🌟 Talents</span>
+            <span id="tab-talents-badge" class="talent-dot inline hidden">0</span>
+          </button>
+          <button id="tab-stats" class="tab-btn" type="button" role="tab">📊 Stats</button>
+        </div>
         <button id="btn-recipes-close" class="pill-btn compact" type="button">Close</button>
       </div>
-      <div id="recipes-grid" class="recipes-grid"></div>
+
+      <!-- Tab 1: Recipes -->
+      <div id="panel-recipes" class="tab-panel">
+        <div id="recipes-grid" class="recipes-grid"></div>
+      </div>
+
+      <!-- Tab 2: Star Talents -->
+      <div id="panel-talents" class="tab-panel hidden">
+        <div class="talents-summary">
+          <div>
+            <div id="talents-header" class="talents-points">Available Points: 0 / 0 ★</div>
+            <div id="talents-note" class="talents-note"></div>
+          </div>
+          <button id="btn-talents-respec" class="pill-btn compact" type="button">↺ Reset</button>
+        </div>
+        <div id="talents-list" class="talents-list"></div>
+      </div>
+
+      <!-- Tab 3: Career Stats -->
+      <div id="panel-stats" class="tab-panel hidden">
+        <div id="stats-grid" class="stats-grid"></div>
+        <div class="shortcuts-box">
+          <div id="stats-shortcuts-title" class="shortcuts-title">Keyboard Shortcuts (PC)</div>
+          <div id="stats-shortcuts-desc" class="shortcuts-desc"></div>
+        </div>
+      </div>
     </div>
   </div>
 

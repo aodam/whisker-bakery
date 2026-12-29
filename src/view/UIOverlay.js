@@ -1,19 +1,18 @@
 // @ts-check
 /**
- * HUD Overlay & Modals controller (v1.1).
- * Manages:
- * - Header HUD (coins, G/s, Fever bar, Branch & Stars, Boost, Recipes, Locale, BGM, SFX)
- * - Single-line Quest Bar with instant claim
- * - Upgrade Shop (5 upgrades incl. 5x4 Expand Tray) + Mobile bottom-sheet drawer
- * - Prestige / Open New Branch modal with next theme preview
- * - Save Export / Import & Settings modal + Reset confirmation
- * - Recipe Book modal with persistent discoveries across branches
- * - Offline Earnings modal & Discovery Toast
+ * HUD Overlay & Modals controller (v1.2).
+ * - Zero innerHTML thrashing in updateHUD() (dirty-checked textContent only!)
+ * - Upgrade current -> next diff previews + Cat Helper Pause/Resume inline toggle
+ * - 3-Tab Bakery Archive modal (Recipes | Star Talents | Career Stats)
+ * - Golden badge when unspent Talent Points are available
+ * - Prestige modal, Save Export/Import, Offline Earnings & Mobile zero-scroll drawer
  */
 
 import {
+  BRANCH_TALENTS,
   DESSERTS,
   FEVER_THRESHOLD,
+  TALENT_KEYS,
   UPGRADES,
   UPGRADE_KEYS,
   getAutoMergeIntervalSec,
@@ -37,6 +36,8 @@ export class UIOverlay {
     this.adapter = adapter;
     this.sound = sound;
     this.saveManager = saveManager;
+    /** @type {'recipes' | 'talents' | 'stats'} */
+    this._activeArchiveTab = 'recipes';
 
     this._cacheElements();
     this._buildUpgradeCards();
@@ -70,6 +71,8 @@ export class UIOverlay {
     // Header actions
     this.btnBoost = /** @type {HTMLButtonElement} */ (byId('btn-boost'));
     this.btnRecipes = /** @type {HTMLButtonElement} */ (byId('btn-recipes'));
+    this.elRecipesLabel = byId('btn-recipes-label');
+    this.elRecipesTalentBadge = byId('recipes-talent-badge');
     this.btnLang = /** @type {HTMLButtonElement} */ (byId('btn-lang'));
     this.btnBgm = /** @type {HTMLButtonElement} */ (byId('btn-bgm'));
     this.btnMute = /** @type {HTMLButtonElement} */ (byId('btn-mute'));
@@ -93,11 +96,25 @@ export class UIOverlay {
     this.toastName = byId('toast-discovery-name');
     this.toastCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('toast-discovery-canvas'));
 
-    // Recipe Book modal
+    // 3-Tab Bakery Archive modal
     this.modalRecipes = byId('modal-recipes');
-    this.modalRecipesTitle = byId('modal-recipes-title');
-    this.recipesGrid = byId('recipes-grid');
     this.btnRecipesClose = /** @type {HTMLButtonElement} */ (byId('btn-recipes-close'));
+    this.tabRecipes = /** @type {HTMLButtonElement} */ (byId('tab-recipes'));
+    this.tabTalents = /** @type {HTMLButtonElement} */ (byId('tab-talents'));
+    this.elTabTalentsLabel = byId('tab-talents-label');
+    this.elTabTalentsBadge = byId('tab-talents-badge');
+    this.tabStats = /** @type {HTMLButtonElement} */ (byId('tab-stats'));
+    this.panelRecipes = byId('panel-recipes');
+    this.panelTalents = byId('panel-talents');
+    this.panelStats = byId('panel-stats');
+    this.recipesGrid = byId('recipes-grid');
+    this.elTalentsHeader = byId('talents-header');
+    this.elTalentsNote = byId('talents-note');
+    this.btnTalentsRespec = /** @type {HTMLButtonElement} */ (byId('btn-talents-respec'));
+    this.elTalentsList = byId('talents-list');
+    this.elStatsGrid = byId('stats-grid');
+    this.elStatsShortcutsTitle = byId('stats-shortcuts-title');
+    this.elStatsShortcutsDesc = byId('stats-shortcuts-desc');
 
     // Prestige modal
     this.modalPrestige = byId('modal-prestige');
@@ -133,7 +150,7 @@ export class UIOverlay {
     this.btnResetCancel = /** @type {HTMLButtonElement} */ (byId('btn-reset-cancel'));
     this.btnResetConfirm = /** @type {HTMLButtonElement} */ (byId('btn-reset-confirm'));
 
-    /** @type {Record<string, { card: HTMLElement, name: HTMLElement, desc: HTMLElement, level: HTMLElement, effect: HTMLElement, btn: HTMLButtonElement, btnBadge: HTMLElement, btnCostText: HTMLElement }>} */
+    /** @type {Record<string, { card: HTMLElement, name: HTMLElement, desc: HTMLElement, level: HTMLElement, effect: HTMLElement, btn: HTMLButtonElement, btnBadge: HTMLElement, btnCostText: HTMLElement, pauseBtn?: HTMLButtonElement }>} */
     this.upgradeEls = {};
     this._toastTimer = 0;
   }
@@ -144,12 +161,18 @@ export class UIOverlay {
       const def = UPGRADES[key];
       const card = document.createElement('div');
       card.className = 'upgrade-card';
+      const pauseHtml = key === 'autoMerge'
+        ? '<button class="helper-pause-btn hidden" type="button"></button>'
+        : '';
       card.innerHTML = `
         <div class="upgrade-icon">${def.icon}</div>
         <div class="upgrade-info">
           <div class="upgrade-top">
             <span class="upgrade-name"></span>
-            <span class="upgrade-level"></span>
+            <div class="upgrade-meta">
+              ${pauseHtml}
+              <span class="upgrade-level"></span>
+            </div>
           </div>
           <div class="upgrade-desc"></div>
           <div class="upgrade-effect"></div>
@@ -162,6 +185,18 @@ export class UIOverlay {
       const btn = /** @type {HTMLButtonElement} */ (card.querySelector('.upgrade-buy-btn'));
       const btnBadge = /** @type {HTMLElement} */ (btn.querySelector('.coin-badge'));
       const btnCostText = /** @type {HTMLElement} */ (btn.querySelector('.upgrade-cost-text'));
+      const pauseBtn = /** @type {HTMLButtonElement | null} */ (card.querySelector('.helper-pause-btn'));
+
+      if (pauseBtn) {
+        pauseBtn.addEventListener('click', () => {
+          this.sound.unlock();
+          this.engine.setAutoMergePaused(!this.engine.state.autoMergePaused);
+          this.sound.playOvenTap();
+          this.saveManager.saveNow();
+          this.updateHUD();
+        });
+      }
+
       btn.addEventListener('click', () => {
         this.sound.unlock();
         const res = this.engine.buyUpgrade(key);
@@ -186,13 +221,13 @@ export class UIOverlay {
         btn,
         btnBadge,
         btnCostText,
+        pauseBtn: pauseBtn || undefined,
       };
       this.elUpgradesList.appendChild(card);
     }
   }
 
   _bindInteractions() {
-    // Quest claim
     this.btnQuestClaim.addEventListener('click', () => {
       this.sound.unlock();
       const res = this.engine.claimCurrentQuest();
@@ -203,7 +238,6 @@ export class UIOverlay {
       }
     });
 
-    // 2x Boost
     this.btnBoost.addEventListener('click', async () => {
       this.sound.unlock();
       if (this.engine.state.boostRemainingSec > 0 || this.engine.state.boostCooldownSec > 0) return;
@@ -217,14 +251,26 @@ export class UIOverlay {
       }
     });
 
-    // Recipe Book
+    // 3-Tab Bakery Archive
     this.btnRecipes.addEventListener('click', () => {
       this.sound.unlock();
-      this.openRecipeBook();
+      this.openArchiveModal(this._activeArchiveTab);
     });
     this.btnRecipesClose.addEventListener('click', () => this.closeModal(this.modalRecipes));
+    this.tabRecipes.addEventListener('click', () => this.switchArchiveTab('recipes'));
+    this.tabTalents.addEventListener('click', () => this.switchArchiveTab('talents'));
+    this.tabStats.addEventListener('click', () => this.switchArchiveTab('stats'));
 
-    // Language toggle
+    this.btnTalentsRespec.addEventListener('click', () => {
+      this.sound.unlock();
+      if (this.engine.respecTalents()) {
+        this.sound.playSort();
+        this.saveManager.saveNow();
+        this._renderTalentsTab();
+        this.updateHUD();
+      }
+    });
+
     this.btnLang.addEventListener('click', () => {
       this.sound.unlock();
       const next = this.engine.state.locale === 'zh' ? 'en' : 'zh';
@@ -232,7 +278,6 @@ export class UIOverlay {
       this.saveManager.saveNow();
     });
 
-    // BGM toggle
     this.btnBgm.addEventListener('click', () => {
       const nextBgmMuted = !this.engine.state.bgmMuted;
       this.engine.setBgmMuted(nextBgmMuted);
@@ -241,7 +286,6 @@ export class UIOverlay {
       this.updateHUD();
     });
 
-    // SFX Mute toggle
     this.btnMute.addEventListener('click', () => {
       const nextMuted = !this.engine.state.muted;
       this.engine.setMuted(nextMuted);
@@ -321,7 +365,7 @@ export class UIOverlay {
       try {
         await navigator.clipboard.writeText(code);
       } catch {
-        // Fallback: text stays selected in textarea for easy Ctrl+C
+        // Fallback: text stays selected
       }
       this.elDataStatus.textContent = t(this.engine.state.locale, 'exportCopied');
       this.elDataStatus.className = 'data-status ok';
@@ -349,7 +393,6 @@ export class UIOverlay {
       this.openModal(this.modalReset);
     });
 
-    // Reset confirm
     this.btnResetCancel.addEventListener('click', () => this.closeModal(this.modalReset));
     this.btnResetConfirm.addEventListener('click', () => {
       this.engine.reset();
@@ -358,7 +401,6 @@ export class UIOverlay {
       this.updateHUD();
     });
 
-    // Offline modal
     this.btnOfflineCollect.addEventListener('click', () => {
       this.sound.unlock();
       this.engine.claimOfflineEarnings(false);
@@ -378,7 +420,6 @@ export class UIOverlay {
       this.updateHUD();
     });
 
-    // Backdrop click closes non-critical modals
     for (const modal of [this.modalRecipes, this.modalReset, this.modalPrestige, this.modalData]) {
       modal.addEventListener('click', (e) => {
         if (e.target === modal) this.closeModal(modal);
@@ -390,6 +431,9 @@ export class UIOverlay {
     this.engine.on('localeChanged', () => {
       this.refreshTexts();
       this.updateHUD();
+      if (!this.modalRecipes.classList.contains('hidden')) {
+        this.switchArchiveTab(this._activeArchiveTab);
+      }
     });
     this.engine.on('newDiscovery', ({ tier, dessert }) => {
       this.sound.playDiscovery();
@@ -450,17 +494,48 @@ export class UIOverlay {
     this.offlineDesc.textContent = t(loc, 'offlineDesc', {
       time: formatDuration(summary.elapsedSec, loc),
     });
-    this.offlineAmount.innerHTML = `<span class="coin-badge" aria-hidden="true">G</span> +${formatCoins(summary.baseCoins)}`;
+    this.offlineAmount.innerHTML = `<span class="coin-badge" aria-hidden="true">G</span> +${formatCoins(summary.baseCoins, 'floor')}`;
     this.btnOfflineCollect.textContent = t(loc, 'collect');
-    this.btnOfflineDouble.textContent = `${t(loc, 'collectDouble')} (+${formatCoins(summary.doubledCoins)})`;
+    this.btnOfflineDouble.textContent = `${t(loc, 'collectDouble')} (+${formatCoins(summary.doubledCoins, 'floor')})`;
     this.openModal(this.modalOffline);
   }
 
-  openRecipeBook() {
+  /**
+   * Open the 3-tab Bakery Archive modal on the requested tab.
+   * @param {'recipes' | 'talents' | 'stats'} [tab]
+   */
+  openArchiveModal(tab = 'recipes') {
+    this.switchArchiveTab(tab);
+    this.openModal(this.modalRecipes);
+  }
+
+  /**
+   * @param {'recipes' | 'talents' | 'stats'} tab
+   */
+  switchArchiveTab(tab) {
+    this._activeArchiveTab = tab;
+    const loc = this.engine.state.locale;
+    this.btnRecipesClose.textContent = t(loc, 'close');
+    this.tabRecipes.textContent = `📖 ${t(loc, 'tabRecipes')}`;
+    this.elTabTalentsLabel.textContent = `🌟 ${t(loc, 'tabTalents')}`;
+    this.tabStats.textContent = `📊 ${t(loc, 'tabStats')}`;
+
+    this.tabRecipes.classList.toggle('active', tab === 'recipes');
+    this.tabTalents.classList.toggle('active', tab === 'talents');
+    this.tabStats.classList.toggle('active', tab === 'stats');
+
+    this.panelRecipes.classList.toggle('hidden', tab !== 'recipes');
+    this.panelTalents.classList.toggle('hidden', tab !== 'talents');
+    this.panelStats.classList.toggle('hidden', tab !== 'stats');
+
+    if (tab === 'recipes') this._renderRecipesTab();
+    else if (tab === 'talents') this._renderTalentsTab();
+    else this._renderStatsTab();
+  }
+
+  _renderRecipesTab() {
     const loc = this.engine.state.locale;
     const maxDisc = this.engine.state.discoveredHighestTier;
-    this.modalRecipesTitle.textContent = `📖 ${t(loc, 'recipeBook')} (${maxDisc}/${DESSERTS.length})`;
-    this.btnRecipesClose.textContent = t(loc, 'close');
     this.recipesGrid.innerHTML = '';
 
     for (const d of DESSERTS) {
@@ -484,7 +559,7 @@ export class UIOverlay {
       const rateEl = document.createElement('div');
       rateEl.className = 'recipe-rate';
       rateEl.textContent = unlocked
-        ? `${formatCoins(d.incomePerSec)}${t(loc, 'perSec')}`
+        ? `${formatCoins(d.incomePerSec, 'floor')}${t(loc, 'perSec')}`
         : t(loc, 'locked');
 
       itemEl.appendChild(cv);
@@ -492,8 +567,83 @@ export class UIOverlay {
       itemEl.appendChild(rateEl);
       this.recipesGrid.appendChild(itemEl);
     }
+  }
 
-    this.openModal(this.modalRecipes);
+  _renderTalentsTab() {
+    const loc = this.engine.state.locale;
+    const avail = this.engine.getAvailableTalentPoints();
+    const total = this.engine.state.prestigeStars;
+    const spent = this.engine.getSpentTalentPoints();
+
+    this.elTalentsHeader.textContent = t(loc, 'talentsHeader', { avail, total });
+    this.elTalentsNote.textContent = t(loc, 'talentsNote');
+    this.btnTalentsRespec.textContent = t(loc, 'talentsRespec');
+    this.btnTalentsRespec.disabled = spent === 0;
+    this.elTalentsList.innerHTML = '';
+
+    for (const key of TALENT_KEYS) {
+      const def = BRANCH_TALENTS[key];
+      const owned = Boolean(this.engine.state.talents[key]);
+      const canBuy = !owned && avail >= def.cost;
+
+      const row = document.createElement('div');
+      row.className = `talent-card ${owned ? 'owned' : canBuy ? 'available' : ''}`;
+      row.innerHTML = `
+        <div class="talent-icon">${def.icon}</div>
+        <div class="talent-info">
+          <div class="talent-name">${t(loc, `talents.${key}.name`)}</div>
+          <div class="talent-desc">${t(loc, `talents.${key}.desc`)}</div>
+        </div>
+        <button class="talent-buy-btn" type="button"></button>
+      `;
+      const btn = /** @type {HTMLButtonElement} */ (row.querySelector('.talent-buy-btn'));
+      if (owned) {
+        btn.disabled = true;
+        btn.textContent = `✓ ${t(loc, 'talentOwned')}`;
+      } else {
+        btn.disabled = !canBuy;
+        btn.textContent = `${def.cost} ★ ${t(loc, 'talentUnlock')}`;
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          if (this.engine.buyTalent(key).success) {
+            this.sound.playDiscovery();
+            this.saveManager.saveNow();
+            this._renderTalentsTab();
+            this.updateHUD();
+          } else {
+            this.sound.playError();
+          }
+        });
+      }
+      this.elTalentsList.appendChild(row);
+    }
+  }
+
+  _renderStatsTab() {
+    const st = this.engine.state;
+    const loc = st.locale;
+    const rows = [
+      { label: t(loc, 'stats.totalEarned'),   val: `${formatCoins(st.totalEarned, 'floor')} G` },
+      { label: t(loc, 'stats.starBonus'),     val: `×${this.engine.getStarMultiplier().toFixed(1)} (★${st.prestigeStars})` },
+      { label: t(loc, 'stats.branches'),      val: String(st.branchCount) },
+      { label: t(loc, 'stats.totalMerges'),   val: st.totalMergesCompleted.toLocaleString() },
+      { label: t(loc, 'stats.bestCombo'),     val: st.bestCombo > 0 ? `×${st.bestCombo}` : t(loc, 'stats.notYet') },
+      { label: t(loc, 'stats.totalOrders'),   val: st.totalOrdersCompleted.toLocaleString() },
+      { label: t(loc, 'stats.vipOrders'),     val: st.vipOrdersCompleted.toLocaleString() },
+      { label: t(loc, 'stats.giftsOpened'),   val: st.giftsOpened.toLocaleString() },
+      { label: t(loc, 'stats.fastestBranch'), val: st.fastestBranchSec ? formatDuration(st.fastestBranchSec, loc) : t(loc, 'stats.notYet') },
+    ];
+
+    this.elStatsGrid.innerHTML = '';
+    for (const r of rows) {
+      const tile = document.createElement('div');
+      tile.className = 'stat-tile';
+      tile.innerHTML = `<div class="stat-label">${r.label}</div><div class="stat-value">${r.val}</div>`;
+      this.elStatsGrid.appendChild(tile);
+    }
+
+    this.elStatsShortcutsTitle.textContent = `⌨ ${t(loc, 'stats.shortcutsTitle')}`;
+    this.elStatsShortcutsDesc.textContent = t(loc, 'stats.shortcutsDesc');
   }
 
   /**
@@ -521,7 +671,7 @@ export class UIOverlay {
     document.title = `${t(loc, 'gameTitle')} — ${t(loc, 'subtitle')}`;
     this.elTitle.textContent = `🐱 ${t(loc, 'gameTitle')}`;
     this.elShopTitle.textContent = `🏪 ${t(loc, 'shopTitle')}`;
-    this.btnRecipes.textContent = `📖 ${t(loc, 'recipeBook')}`;
+    this.elRecipesLabel.textContent = `📖 ${t(loc, 'recipeBook')}`;
     this.btnLang.textContent = loc === 'zh' ? 'EN' : '中文';
     this.btnData.textContent = `⚙ ${t(loc, 'dataTitle')}`;
 
@@ -537,7 +687,6 @@ export class UIOverlay {
     this.btnResetCancel.textContent = t(loc, 'cancel');
     this.btnResetConfirm.textContent = t(loc, 'confirmReset');
 
-    // Mobile dock labels
     const mobUpgLabel = this.btnMobileUpgrades.querySelector('.dock-label');
     if (mobUpgLabel) mobUpgLabel.textContent = t(loc, 'mobileUpgrades');
     const mobBranchLabel = this.btnMobileBranch.querySelector('.dock-label');
@@ -547,7 +696,7 @@ export class UIOverlay {
   }
 
   /**
-   * Only write textContent when changed so buttons never lose pointer/click targets mid-click.
+   * Only write textContent when changed so buttons never lose click targets mid-click.
    * @param {HTMLElement} el
    * @param {string} next
    */
@@ -573,6 +722,13 @@ export class UIOverlay {
     this._setText(this.btnMute, st.muted ? '🔇' : '🔊');
     this._setText(this.btnBgm, st.bgmMuted ? '♪✕' : '🎵');
     this.btnBgm.classList.toggle('muted-pill', st.bgmMuted);
+
+    // Unspent Talent Points golden badge on Archive button & Talents tab
+    const availTalents = this.engine.getAvailableTalentPoints();
+    this._setText(this.elRecipesTalentBadge, String(availTalents));
+    this.elRecipesTalentBadge.classList.toggle('hidden', availTalents === 0);
+    this._setText(this.elTabTalentsBadge, String(availTalents));
+    this.elTabTalentsBadge.classList.toggle('hidden', availTalents === 0);
 
     // Fever bar
     if (st.feverRemainingSec > 0) {
@@ -602,7 +758,7 @@ export class UIOverlay {
       this._setText(this.btnBoost, `⚡ ${t(loc, 'boostReady')}`);
     }
 
-    // Single-line Quest bar (never replace innerHTML so clicks never drop!)
+    // Single-line Quest bar
     const q = this.engine.getCurrentQuest();
     this._setText(this.elQuestText, `🎯 ${loc === 'zh' ? q.zh : q.en}`);
     this._setText(this.elQuestProgress, `${q.progress}/${q.target}`);
@@ -630,7 +786,7 @@ export class UIOverlay {
     this._setText(this.elMobileUpgradeBadge, String(affordableCount));
     this.elMobileUpgradeBadge.classList.toggle('hidden', affordableCount === 0);
 
-    // Upgrade cards
+    // Upgrade cards with current -> next preview + Cat Helper pause toggle
     for (const key of UPGRADE_KEYS) {
       const def = UPGRADES[key];
       const level = st.upgrades[key];
@@ -643,21 +799,48 @@ export class UIOverlay {
       this._setText(els.desc, t(loc, `upgrades.${key}.desc`));
       this._setText(els.level, `Lv.${level}/${def.maxLevel}`);
 
+      if (key === 'autoMerge' && els.pauseBtn) {
+        els.pauseBtn.classList.toggle('hidden', level === 0);
+        els.pauseBtn.classList.toggle('paused', st.autoMergePaused);
+        this._setText(els.pauseBtn, st.autoMergePaused ? t(loc, 'helperPaused') : t(loc, 'helperActive'));
+      }
+
       if (key === 'ovenSpeed') {
-        this._setText(els.effect, t(loc, 'upgrades.ovenSpeed.effect', { v: getOvenIntervalSec(level) }));
+        const cur = getOvenIntervalSec(level);
+        const eff = isMax
+          ? t(loc, 'upgrades.ovenSpeed.effect', { v: cur })
+          : t(loc, 'upgrades.ovenSpeed.effectNext', { v: cur, n: getOvenIntervalSec(level + 1) });
+        this._setText(els.effect, eff);
       } else if (key === 'baseTier') {
-        this._setText(els.effect, t(loc, 'upgrades.baseTier.effect', { v: getSpawnTier(level) }));
+        const cur = getSpawnTier(level);
+        const eff = isMax
+          ? t(loc, 'upgrades.baseTier.effect', { v: cur })
+          : t(loc, 'upgrades.baseTier.effectNext', { v: cur, n: getSpawnTier(level + 1) });
+        this._setText(els.effect, eff);
       } else if (key === 'autoMerge') {
-        this._setText(
-          els.effect,
-          level === 0
-            ? t(loc, 'upgrades.autoMerge.effectOff')
-            : t(loc, 'upgrades.autoMerge.effect', { v: getAutoMergeIntervalSec(level) })
-        );
+        let eff = '';
+        if (level === 0) {
+          eff = t(loc, 'upgrades.autoMerge.effectOff', { n: getAutoMergeIntervalSec(1) });
+        } else if (isMax) {
+          eff = t(loc, 'upgrades.autoMerge.effect', { v: getAutoMergeIntervalSec(level) });
+        } else {
+          eff = t(loc, 'upgrades.autoMerge.effectNext', {
+            v: getAutoMergeIntervalSec(level),
+            n: getAutoMergeIntervalSec(level + 1),
+          });
+        }
+        this._setText(els.effect, eff);
       } else if (key === 'profitMult') {
-        this._setText(els.effect, t(loc, 'upgrades.profitMult.effect', { v: getProfitMultiplier(level).toFixed(2) }));
+        const cur = getProfitMultiplier(level).toFixed(2);
+        const eff = isMax
+          ? t(loc, 'upgrades.profitMult.effect', { v: cur })
+          : t(loc, 'upgrades.profitMult.effectNext', { v: cur, n: getProfitMultiplier(level + 1).toFixed(2) });
+        this._setText(els.effect, eff);
       } else if (key === 'expandBoard') {
-        this._setText(els.effect, t(loc, 'upgrades.expandBoard.effect', { v: this.engine.getBoardSize() }));
+        const eff = isMax
+          ? t(loc, 'upgrades.expandBoard.effect', { v: 20 })
+          : t(loc, 'upgrades.expandBoard.effectNext', { v: 16, n: 20 });
+        this._setText(els.effect, eff);
       }
 
       if (isMax) {

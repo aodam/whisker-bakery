@@ -26,8 +26,13 @@ async function bootstrap() {
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game-canvas'));
   const stageWrap = /** @type {HTMLElement} */ (document.getElementById('stage-wrap'));
   const renderer = new CanvasRenderer(canvas, engine);
-  new InputController(canvas, engine, renderer, sound);
   const ui = new UIOverlay(engine, adapter, sound, saveManager);
+  new InputController(canvas, engine, renderer, sound, {
+    onAudioToggle: () => {
+      saveManager.saveNow();
+      ui.updateHUD();
+    },
+  });
 
   const syncSize = () => {
     const rect = stageWrap.getBoundingClientRect();

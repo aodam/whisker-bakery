@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Core game configuration and balance tables for Whisker Bakery: Merge & Idle (v1.1).
+ * Core game configuration and balance tables for Whisker Bakery: Merge & Idle (v1.2).
  * Pure data module with zero DOM dependencies (portable to WeChat/Douyin/Web).
  */
 
@@ -25,22 +25,25 @@ export const VIP_REWARD_MULT = 3.0;
 export const VIP_FEVER_GAIN = 60;
 export const VIP_SPAWN_CHANCE = 0.28;
 
+export const ORDER_REFRESH_COOLDOWN_SEC = 15;
+
 export const GIFT_MIN_INTERVAL_SEC = 42;
 export const GIFT_MAX_INTERVAL_SEC = 62;
 
 export const PRESTIGE_MIN_TIER = 9;
 export const STAR_BONUS_PER_STAR = 0.5; // +50% permanent global multiplier per star
 
-export const OFFLINE_MAX_SEC = 8 * 3600; // 8 hours cap
+export const OFFLINE_MAX_SEC = 8 * 3600; // 8 hours cap (12h with Night Shift talent)
+export const OFFLINE_NIGHT_SHIFT_MAX_SEC = 12 * 3600;
 export const OFFLINE_MIN_MODAL_SEC = 15;
 export const OFFLINE_EFFICIENCY = 0.6;
+export const OFFLINE_NIGHT_SHIFT_EFFICIENCY = 0.9;
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_STORAGE_KEY = 'whisker_bakery_save_v1';
 
 /**
  * 12-tier dessert evolution chain.
- * Each merge yields >2.5x income/sec to strongly reward merging over hoarding.
  */
 export const DESSERTS = [
   { tier: 1,  id: 'dough',      en: 'Butter Dough',     zh: '奶油面团',   incomePerSec: 1,     primary: '#F6E2B3', accent: '#E6C27A' },
@@ -132,6 +135,46 @@ export const BRANCH_THEMES = [
 ];
 
 /**
+ * 5 transformative Star Talents (zero-anxiety dual track: spending talent points
+ * NEVER reduces permanent +50%/★ profit multiplier!).
+ */
+export const BRANCH_TALENTS = {
+  starterHelper: {
+    key: 'starterHelper',
+    icon: '🐾',
+    cost: 1,
+  },
+  vipMagnet: {
+    key: 'vipMagnet',
+    icon: '👑',
+    cost: 1,
+  },
+  richGifts: {
+    key: 'richGifts',
+    icon: '🎁',
+    cost: 2,
+  },
+  quickBoost: {
+    key: 'quickBoost',
+    icon: '⚡',
+    cost: 2,
+  },
+  nightShift: {
+    key: 'nightShift',
+    icon: '🌙',
+    cost: 2,
+  },
+};
+
+export const TALENT_KEYS = /** @type {const} */ ([
+  'starterHelper',
+  'vipMagnet',
+  'richGifts',
+  'quickBoost',
+  'nightShift',
+]);
+
+/**
  * Upgrade definitions and scaling curves (calibrated for 10-20 min active run to Lv.9).
  */
 export const UPGRADES = {
@@ -145,8 +188,8 @@ export const UPGRADES = {
   baseTier: {
     key: 'baseTier',
     icon: '✨',
-    baseCost: 500,
-    costGrowth: 7.5,
+    baseCost: 800,
+    costGrowth: 9.5,
     maxLevel: 5,
   },
   autoMerge: {
@@ -267,7 +310,6 @@ export function getStarMultiplier(stars) {
 
 /**
  * Coin payout when selling/recycling a dessert into the bin.
- * Always less than delivering an order (45x), but generously rescues full boards.
  * @param {number} tier
  * @param {number} totalMultiplier
  */
