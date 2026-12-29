@@ -1,8 +1,11 @@
 // @ts-check
 /**
- * Cozy procedural Web Audio synthesizer + gentle Lo-Fi Café BGM loop (v1.1).
- * Zero external audio assets needed; unlocks cleanly on first user gesture,
- * supports independent SFX & BGM toggles, and auto-suspends on tab blur.
+ * Cozy procedural Web Audio synthesizer + 32-bar (~68s) Café Lo-Fi BGM (v1.2.1).
+ * Features:
+ * - Warm low-pass filtered BGM bus (soft Rhodes electric piano + upright bass + celesta lead)
+ * - Full 32-bar A -> A' -> B (Bridge) -> C (Chorus/Turnaround) composition (~68.6s before looping)
+ * - Subtle jazz swing & rolled chords with Web Audio lookahead clock scheduling
+ * - Independent SFX & BGM toggles with click-free gain fading and tab-blur auto-suspend
  */
 
 const PENTATONIC_HZ = [
@@ -18,31 +21,126 @@ const PENTATONIC_HZ = [
   1760.00, // A6
 ];
 
-// Cozy café jazz/lo-fi progression: Cmaj7 -> Am7 -> Dm7 -> G7
-const BGM_CHORDS = [
-  [261.63, 329.63, 392.00, 493.88], // Cmaj7
-  [220.00, 261.63, 329.63, 392.00], // Am7
-  [293.66, 349.23, 440.00, 523.25], // Dm7
-  [196.00, 246.94, 293.66, 349.23], // G7
+// MIDI note helper (A4 = 69 = 440Hz)
+/** @param {number} midi */
+function m2f(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+/**
+ * 32-bar Parisian Cat Café chord progression (each bar = 8 eighth-note steps).
+ * Total length: 32 bars * 8 steps = 256 steps @ ~268ms/step ≈ 68.6 seconds per loop!
+ * @type {{ bass: number, bass5: number, chord: number[] }[]}
+ */
+const BGM_BARS = [
+  // --- Section A: Morning Sun in the Bakery (Bars 1-8) ---
+  { bass: 48, bass5: 55, chord: [60, 64, 67, 71, 74] }, // Cmaj9
+  { bass: 52, bass5: 59, chord: [64, 67, 71, 74] },     // Em7
+  { bass: 45, bass5: 52, chord: [60, 64, 67, 71] },     // Am9
+  { bass: 43, bass5: 50, chord: [59, 62, 65, 69] },     // G13
+  { bass: 41, bass5: 48, chord: [60, 64, 65, 69] },     // Fmaj7
+  { bass: 52, bass5: 47, chord: [59, 62, 64, 67] },     // Em7
+  { bass: 50, bass5: 45, chord: [60, 64, 65, 69] },     // Dm9
+  { bass: 43, bass5: 50, chord: [60, 62, 65, 67] },     // G7sus4
+
+  // --- Section A': Cats Arriving at the Counter (Bars 9-16) ---
+  { bass: 48, bass5: 55, chord: [60, 64, 67, 71, 74] }, // Cmaj9
+  { bass: 45, bass5: 52, chord: [61, 64, 67, 71] },     // A7(9)
+  { bass: 50, bass5: 57, chord: [60, 64, 65, 69] },     // Dm9
+  { bass: 43, bass5: 50, chord: [59, 62, 65, 69] },     // G13
+  { bass: 52, bass5: 59, chord: [62, 64, 67, 71] },     // Em7
+  { bass: 45, bass5: 52, chord: [60, 64, 67, 72] },     // Am7
+  { bass: 50, bass5: 45, chord: [60, 64, 65, 69] },     // Dm9
+  { bass: 41, bass5: 43, chord: [60, 62, 65, 68] },     // Fm6 -> G7 cozy turnaround
+
+  // --- Section B: Afternoon Tea Bridge (Bars 17-24) ---
+  { bass: 41, bass5: 48, chord: [60, 64, 67, 69] },     // Fmaj9
+  { bass: 43, bass5: 50, chord: [62, 64, 67, 71] },     // G6
+  { bass: 52, bass5: 59, chord: [62, 64, 67, 71] },     // Em7
+  { bass: 45, bass5: 52, chord: [60, 64, 67, 71] },     // Am9
+  { bass: 50, bass5: 57, chord: [60, 64, 65, 69] },     // Dm9
+  { bass: 52, bass5: 47, chord: [59, 62, 64, 68] },     // E7
+  { bass: 45, bass5: 52, chord: [60, 64, 67, 71] },     // Am9
+  { bass: 48, bass5: 55, chord: [62, 64, 67, 70] },     // C9 (lifts into Chorus)
+
+  // --- Section C: Golden Pastry Waltz & Gentle Resolve (Bars 25-32) ---
+  { bass: 41, bass5: 48, chord: [60, 64, 67, 69] },     // Fmaj9
+  { bass: 41, bass5: 48, chord: [60, 62, 65, 68] },     // Fm6 (sweet bittersweet lift)
+  { bass: 52, bass5: 59, chord: [62, 64, 67, 71] },     // Em7
+  { bass: 45, bass5: 52, chord: [61, 64, 67, 71] },     // A7(9)
+  { bass: 50, bass5: 57, chord: [60, 64, 65, 69] },     // Dm9
+  { bass: 43, bass5: 50, chord: [59, 62, 65, 69] },     // G13
+  { bass: 48, bass5: 55, chord: [60, 64, 67, 71, 74] }, // Cmaj9 (home!)
+  { bass: 50, bass5: 43, chord: [60, 62, 65, 69] },     // Dm7 -> G9sus4 breath before Bar 1
 ];
 
-const BGM_MELODY = [
-  659.25, 0, 587.33, 523.25,
-  493.88, 0, 523.25, 659.25,
-  587.33, 0, 523.25, 440.00,
-  493.88, 587.33, 523.25, 0,
+/**
+ * 32 bars x 8 eighth-note steps = 256 steps of lyrical café melody (MIDI notes, 0 = rest).
+ * Carefully phrased with breathing rests so it feels relaxing over long idle sessions.
+ */
+const BGM_MELODY_BARS = [
+  // Section A (Bars 1-8)
+  [76,  0, 74,  0, 72,  0,  0, 74],
+  [76,  0, 79,  0, 74,  0,  0,  0],
+  [72,  0, 74, 76, 79,  0, 76,  0],
+  [74,  0,  0,  0, 71,  0,  0,  0],
+  [72,  0, 69,  0, 72,  0, 76,  0],
+  [74,  0, 71,  0, 72,  0,  0,  0],
+  [69,  0, 72,  0, 74,  0, 76,  0],
+  [74,  0,  0,  0,  0,  0, 71, 74],
+
+  // Section A' (Bars 9-16)
+  [76,  0, 79,  0, 83,  0, 79,  0],
+  [81,  0, 79, 76, 73,  0,  0, 76],
+  [77,  0, 76,  0, 74,  0, 72,  0],
+  [74,  0, 79,  0,  0,  0, 76, 74],
+  [71,  0, 74,  0, 76,  0, 79,  0],
+  [76,  0, 72,  0, 74,  0, 76,  0],
+  [74,  0, 72, 69, 72,  0,  0,  0],
+  [72,  0, 74,  0, 71,  0,  0,  0],
+
+  // Section B: Afternoon Tea Bridge (Bars 17-24)
+  [81,  0,  0, 79, 76,  0, 72,  0],
+  [74,  0, 76,  0, 79,  0,  0,  0],
+  [83,  0, 81,  0, 79,  0, 76,  0],
+  [79,  0, 76, 74, 72,  0,  0,  0],
+  [74,  0, 76,  0, 77,  0, 76,  0],
+  [76,  0, 74,  0, 71,  0,  0, 76],
+  [79,  0, 76,  0, 74,  0, 72,  0],
+  [74,  0, 76,  0, 79,  0, 81,  0],
+
+  // Section C: Golden Pastry Waltz & Gentle Resolve (Bars 25-32)
+  [84,  0, 83,  0, 81,  0, 79,  0],
+  [80,  0, 79,  0, 77,  0, 74,  0],
+  [79,  0, 76,  0, 74,  0, 71,  0],
+  [76,  0, 73,  0, 76,  0, 79,  0],
+  [81,  0, 79, 77, 76,  0, 74,  0],
+  [74,  0, 76,  0, 79,  0, 74,  0],
+  [76,  0, 72,  0,  0,  0, 74,  0],
+  [72,  0,  0,  0,  0,  0,  0,  0],
 ];
+
+const STEPS_PER_BAR = 8;
+const TOTAL_STEPS = BGM_BARS.length * STEPS_PER_BAR; // 256 steps
+const BASE_STEP_SEC = 0.268; // ~112 BPM eighth notes -> ~68.6s full cycle
 
 export class SoundSynth {
   constructor() {
     /** @type {AudioContext | null} */
     this._ctx = null;
+    /** @type {GainNode | null} */
+    this._bgmBus = null;
+    /** @type {BiquadFilterNode | null} */
+    this._bgmFilter = null;
+
     this.muted = false;
     this.bgmMuted = false;
     this._hidden = false;
     /** @type {number | null} */
     this._bgmTimer = null;
     this._bgmStep = 0;
+    this._bgmCycle = 0;
+    this._nextStepTime = 0;
   }
 
   /**
@@ -54,6 +152,16 @@ export class SoundSynth {
       const Ctx = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
       if (Ctx) {
         this._ctx = new Ctx();
+        this._bgmFilter = this._ctx.createBiquadFilter();
+        this._bgmFilter.type = 'lowpass';
+        this._bgmFilter.frequency.value = 2100;
+        this._bgmFilter.Q.value = 0.7;
+
+        this._bgmBus = this._ctx.createGain();
+        this._bgmBus.gain.value = this.bgmMuted ? 0.0001 : 1.0;
+
+        this._bgmBus.connect(this._bgmFilter);
+        this._bgmFilter.connect(this._ctx.destination);
       }
     }
     if (this._ctx && this._ctx.state === 'suspended' && (!this.muted || !this.bgmMuted)) {
@@ -65,31 +173,108 @@ export class SoundSynth {
   }
 
   _ensureBgmLoop() {
-    if (this._bgmTimer !== null || typeof window === 'undefined') return;
+    if (this._bgmTimer !== null || typeof window === 'undefined' || !this._ctx) return;
+    this._nextStepTime = this._ctx.currentTime + 0.08;
+    // Lookahead scheduler runs every 80ms and schedules 180ms ahead on AudioContext clock
     this._bgmTimer = window.setInterval(() => {
       if (this.bgmMuted || this._hidden || !this._ctx || this._ctx.state !== 'running') return;
-      this._playBgmBeat(this._bgmStep);
-      this._bgmStep = (this._bgmStep + 1) % 16;
-    }, 520);
+      const now = this._ctx.currentTime;
+      // Recover cleanly if tab was suspended or clock drifted
+      if (this._nextStepTime < now - 0.25) {
+        this._nextStepTime = now + 0.06;
+      }
+      while (this._nextStepTime < now + 0.18) {
+        // Subtle café jazz swing on off-beat eighth notes
+        const swingOffset = (this._bgmStep % 2 === 1) ? 0.022 : 0;
+        this._scheduleBgmStep(this._bgmStep, this._nextStepTime + swingOffset);
+        this._nextStepTime += BASE_STEP_SEC;
+        this._bgmStep = (this._bgmStep + 1) % TOTAL_STEPS;
+        if (this._bgmStep === 0) {
+          this._bgmCycle += 1;
+        }
+      }
+    }, 80);
   }
 
   /**
-   * @param {number} step 0..15
+   * Schedule one eighth-note step of the 32-bar café BGM onto the Web Audio clock.
+   * @param {number} step 0..255
+   * @param {number} atTime AudioContext timestamp
    */
-  _playBgmBeat(step) {
-    if (!this._ctx) return;
-    // Soft warm chord pad on every 4th beat
-    if (step % 4 === 0) {
-      const chord = BGM_CHORDS[Math.floor(step / 4) % BGM_CHORDS.length];
-      for (const freq of chord) {
-        this._rawTone(freq, 1.85, 'sine', 0.015, 0);
+  _scheduleBgmStep(step, atTime) {
+    if (!this._ctx || !this._bgmBus) return;
+    const barIdx = Math.floor(step / STEPS_PER_BAR);
+    const beatInBar = step % STEPS_PER_BAR;
+    const bar = BGM_BARS[barIdx];
+    const melodyRow = BGM_MELODY_BARS[barIdx];
+
+    // 1. Warm upright bass (Beat 1 root, Beat 3 gentle fifth/passing tone)
+    if (beatInBar === 0) {
+      this._bgmNote(m2f(bar.bass), atTime, BASE_STEP_SEC * 3.6, 'sine', 0.055, 0.02);
+    } else if (beatInBar === 4) {
+      this._bgmNote(m2f(bar.bass5), atTime, BASE_STEP_SEC * 3.0, 'sine', 0.042, 0.02);
+    }
+
+    // 2. Soft rolled Rhodes electric piano chords (Beat 1 lush roll, Beat 5 light comp)
+    if (beatInBar === 0) {
+      bar.chord.forEach((midi, idx) => {
+        const strum = idx * 0.024;
+        this._bgmNote(m2f(midi), atTime + strum, BASE_STEP_SEC * 5.2, 'sine', 0.017, 0.025);
+        this._bgmNote(m2f(midi), atTime + strum, BASE_STEP_SEC * 2.4, 'triangle', 0.007, 0.015);
+      });
+    } else if (beatInBar === 5) {
+      // Gentle bossa-style offbeat chord touch
+      bar.chord.slice(0, 3).forEach((midi, idx) => {
+        this._bgmNote(m2f(midi), atTime + idx * 0.016, BASE_STEP_SEC * 2.1, 'sine', 0.011, 0.02);
+      });
+    }
+
+    // 3. Lyrical music-box / celesta melody
+    const midiNote = melodyRow[beatInBar];
+    if (midiNote > 0) {
+      // Check how many rests follow this note to shape natural legato sustain
+      let sustainSteps = 1;
+      for (let k = beatInBar + 1; k < STEPS_PER_BAR; k++) {
+        if (melodyRow[k] === 0) sustainSteps++;
+        else break;
+      }
+      const dur = Math.min(BASE_STEP_SEC * (sustainSteps + 0.45), 1.45);
+      const freq = m2f(midiNote);
+      this._bgmNote(freq, atTime, dur, 'triangle', 0.026, 0.014);
+      // Warm bell overtone shimmer
+      this._bgmNote(freq * 2, atTime, dur * 0.45, 'sine', 0.0055, 0.01);
+
+      // On even-numbered repeat cycles, add subtle upper-octave sparkle on Chorus & Bridge downbeats
+      if (this._bgmCycle % 2 === 1 && beatInBar === 0 && barIdx >= 16) {
+        this._bgmNote(m2f(midiNote + 12), atTime + 0.03, dur * 0.65, 'sine', 0.008, 0.015);
       }
     }
-    // Gentle music-box upper melody note
-    const note = BGM_MELODY[step % BGM_MELODY.length];
-    if (note > 0) {
-      this._rawTone(note, 0.42, 'triangle', 0.022, 0.02);
-    }
+  }
+
+  /**
+   * Schedule a warm note routed through the filtered BGM bus.
+   * @param {number} freq
+   * @param {number} startTime
+   * @param {number} duration
+   * @param {OscillatorType} type
+   * @param {number} volume
+   * @param {number} attack
+   */
+  _bgmNote(freq, startTime, duration, type, volume, attack = 0.018) {
+    if (!this._ctx || !this._bgmBus) return;
+    const osc = this._ctx.createOscillator();
+    const gain = this._ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(volume, startTime + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(this._bgmBus);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.03);
   }
 
   /**
@@ -102,6 +287,7 @@ export class SoundSynth {
         this._ctx.suspend().catch(() => {});
       } else if (!this.muted || !this.bgmMuted) {
         this._ctx.resume().catch(() => {});
+        this._nextStepTime = this._ctx.currentTime + 0.08;
       }
     }
   }
@@ -117,19 +303,31 @@ export class SoundSynth {
   }
 
   /**
+   * Smooth click-free BGM mute/unmute fade.
    * @param {boolean} bgmMuted
    */
   setBgmMuted(bgmMuted) {
     this.bgmMuted = bgmMuted;
+    if (this._ctx && this._bgmBus) {
+      const now = this._ctx.currentTime;
+      this._bgmBus.gain.cancelScheduledValues(now);
+      this._bgmBus.gain.setValueAtTime(Math.max(0.0001, this._bgmBus.gain.value), now);
+      this._bgmBus.gain.linearRampToValueAtTime(bgmMuted ? 0.0001 : 1.0, now + 0.08);
+    }
     if (!bgmMuted) {
       this.unlock();
+      if (this._ctx) this._nextStepTime = this._ctx.currentTime + 0.08;
     } else if (this._ctx && this.muted && this.bgmMuted) {
-      this._ctx.suspend().catch(() => {});
+      window.setTimeout(() => {
+        if (this._ctx && this.muted && this.bgmMuted) {
+          this._ctx.suspend().catch(() => {});
+        }
+      }, 100);
     }
   }
 
   /**
-   * Low-level tone helper bypassing SFX mute check (used by BGM & SFX).
+   * Low-level SFX tone routed directly to destination.
    * @param {number} freq
    * @param {number} duration
    * @param {OscillatorType} type
