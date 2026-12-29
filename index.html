@@ -131,8 +131,16 @@
         <button id="btn-recipes-close" class="pill-btn compact" type="button">Close</button>
       </div>
 
-      <!-- Tab 1: Recipes -->
+      <!-- Tab 1: Recipes + Interactive Flavor Lore Card -->
       <div id="panel-recipes" class="tab-panel">
+        <div id="recipe-detail-card" class="recipe-detail-card">
+          <canvas id="recipe-detail-canvas" width="96" height="96" class="recipe-detail-thumb"></canvas>
+          <div class="recipe-detail-info">
+            <div id="recipe-detail-title" class="recipe-detail-title">Lv.1 Butter Dough</div>
+            <div id="recipe-detail-lore" class="recipe-detail-lore"></div>
+            <div id="recipe-detail-meta" class="recipe-detail-meta"></div>
+          </div>
+        </div>
         <div id="recipes-grid" class="recipes-grid"></div>
       </div>
 
@@ -142,8 +150,15 @@
         <div id="cats-list" class="cats-list"></div>
       </div>
 
-      <!-- Tab 3: Star Talents -->
+      <!-- Tab 3: Star Talents + Theme Wardrobe -->
       <div id="panel-talents" class="tab-panel hidden">
+        <div class="wardrobe-box">
+          <div class="wardrobe-header">
+            <div id="wardrobe-title" class="wardrobe-title">🎨 Bakery Theme &amp; Music Wardrobe</div>
+            <div id="wardrobe-hint" class="talents-note"></div>
+          </div>
+          <div id="wardrobe-grid" class="wardrobe-grid"></div>
+        </div>
         <div class="talents-summary">
           <div>
             <div id="talents-header" class="talents-points">Available Points: 0 / 0 ★</div>

@@ -11,6 +11,7 @@
 import {
   ACHIEVEMENT_BONUS_PER_BADGE,
   BRANCH_TALENTS,
+  BRANCH_THEMES,
   CAT_VARIANTS,
   DESSERTS,
   FEVER_THRESHOLD,
@@ -21,6 +22,7 @@ import {
   getDessert,
   getOvenIntervalSec,
   getProfitMultiplier,
+  getSellValue,
   getSpawnTier,
   getUpgradeCost,
 } from '../core/config.js';
@@ -42,6 +44,7 @@ export class UIOverlay {
     this.saveManager = saveManager;
     /** @type {'recipes' | 'cats' | 'talents' | 'badges' | 'stats'} */
     this._activeArchiveTab = 'recipes';
+    this._selectedRecipeTier = 1;
 
     this._cacheElements();
     this._buildUpgradeCards();
@@ -117,8 +120,15 @@ export class UIOverlay {
     this.panelBadges = byId('panel-badges');
     this.panelStats = byId('panel-stats');
     this.recipesGrid = byId('recipes-grid');
+    this.elRecipeDetailCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('recipe-detail-canvas'));
+    this.elRecipeDetailTitle = byId('recipe-detail-title');
+    this.elRecipeDetailLore = byId('recipe-detail-lore');
+    this.elRecipeDetailMeta = byId('recipe-detail-meta');
     this.elCatsNote = byId('cats-note');
     this.elCatsList = byId('cats-list');
+    this.elWardrobeTitle = byId('wardrobe-title');
+    this.elWardrobeHint = byId('wardrobe-hint');
+    this.elWardrobeGrid = byId('wardrobe-grid');
     this.elTalentsHeader = byId('talents-header');
     this.elTalentsNote = byId('talents-note');
     this.btnTalentsRespec = /** @type {HTMLButtonElement} */ (byId('btn-talents-respec'));
@@ -268,7 +278,11 @@ export class UIOverlay {
       }
     });
 
-    // 3-Tab Bakery Archive
+    // 5-Tab Bakery Archive (clicking top-left branch subtitle opens Theme Wardrobe & Talents directly!)
+    this.elBranchBadge.addEventListener('click', () => {
+      this.sound.unlock();
+      this.openArchiveModal('talents');
+    });
     this.btnRecipes.addEventListener('click', () => {
       this.sound.unlock();
       this.openArchiveModal(this._activeArchiveTab);
@@ -720,12 +734,17 @@ export class UIOverlay {
   _renderRecipesTab() {
     const loc = this.engine.state.locale;
     const maxDisc = this.engine.state.discoveredHighestTier;
+    if (this._selectedRecipeTier > maxDisc || this._selectedRecipeTier < 1) {
+      this._selectedRecipeTier = maxDisc;
+    }
+
+    this._renderRecipeDetail(this._selectedRecipeTier);
     this.recipesGrid.innerHTML = '';
 
     for (const d of DESSERTS) {
       const unlocked = d.tier <= maxDisc;
       const itemEl = document.createElement('div');
-      itemEl.className = `recipe-item ${unlocked ? 'unlocked' : 'locked'}`;
+      itemEl.className = `recipe-item ${unlocked ? 'unlocked' : 'locked'}${unlocked && d.tier === this._selectedRecipeTier ? ' selected' : ''}`;
 
       const cv = document.createElement('canvas');
       cv.width = 112;
@@ -746,6 +765,14 @@ export class UIOverlay {
         ? `${formatCoins(d.incomePerSec, 'floor')}${t(loc, 'perSec')}`
         : t(loc, 'locked');
 
+      if (unlocked) {
+        itemEl.addEventListener('click', () => {
+          this._selectedRecipeTier = d.tier;
+          this.sound.playOvenTap();
+          this._renderRecipesTab();
+        });
+      }
+
       itemEl.appendChild(cv);
       itemEl.appendChild(nameEl);
       itemEl.appendChild(rateEl);
@@ -753,8 +780,73 @@ export class UIOverlay {
     }
   }
 
+  /**
+   * @param {number} tier
+   */
+  _renderRecipeDetail(tier) {
+    const loc = this.engine.state.locale;
+    const d = getDessert(tier);
+    const ctx = this.elRecipeDetailCanvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, this.elRecipeDetailCanvas.width, this.elRecipeDetailCanvas.height);
+      drawDessert(ctx, d.tier, 48, 48, 34, { showBadge: true, time: 1.0 });
+    }
+    this.elRecipeDetailTitle.textContent = `Lv.${d.tier} ${loc === 'zh' ? d.zh : d.en}`;
+    this.elRecipeDetailLore.textContent = loc === 'zh' ? d.loreZh : d.loreEn;
+
+    const liveRate = d.incomePerSec * this.engine.getTotalMultiplier();
+    const sellVal = getSellValue(d.tier, this.engine.getTotalMultiplier());
+    const favCat = CAT_VARIANTS.find((c) => c.favTier === d.tier);
+    const baseMeta = t(loc, 'recipeLiveRate', {
+      v: formatCoins(liveRate, 'floor'),
+      s: formatCoins(sellVal, 'floor'),
+    });
+    this.elRecipeDetailMeta.textContent = favCat
+      ? `${baseMeta} · ${t(loc, 'recipeFavBy', { cat: loc === 'zh' ? favCat.zh : favCat.en })}`
+      : baseMeta;
+  }
+
   _renderTalentsTab() {
     const loc = this.engine.state.locale;
+    const unlockedThemes = this.engine.getUnlockedThemeCount();
+    this.elWardrobeTitle.textContent = `🎨 ${t(loc, 'wardrobeTitle')}`;
+    this.elWardrobeHint.textContent = t(loc, 'wardrobeHint');
+    this.elWardrobeGrid.innerHTML = '';
+
+    BRANCH_THEMES.forEach((th, idx) => {
+      const unlocked = idx < unlockedThemes;
+      const isActive = this.engine.state.activeThemeIndex === idx;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `theme-chip${isActive ? ' active' : ''}`;
+      btn.disabled = !unlocked;
+      const subText = isActive
+        ? `✓ ${t(loc, 'wardrobeActive')}`
+        : unlocked
+          ? (loc === 'zh' ? '点击切换' : 'Tap to equip')
+          : `🔒 ${t(loc, 'wardrobeUnlockAt', { n: idx + 1 })}`;
+      btn.innerHTML = `
+        <span class="theme-dot" style="background:linear-gradient(135deg, ${th.awning}, ${th.bgBot})"></span>
+        <span class="theme-chip-text">
+          <div class="theme-chip-name">${loc === 'zh' ? th.zh : th.en}</div>
+          <div class="theme-chip-sub">${subText}</div>
+        </span>
+      `;
+      if (unlocked && !isActive) {
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          if (this.engine.setActiveTheme(idx)) {
+            this.sound.setMusicMood(idx, this.engine.state.feverRemainingSec > 0);
+            this.sound.playSort();
+            this.saveManager.saveNow();
+            this._renderTalentsTab();
+            this.updateHUD();
+          }
+        });
+      }
+      this.elWardrobeGrid.appendChild(btn);
+    });
+
     const avail = this.engine.getAvailableTalentPoints();
     const total = this.engine.state.prestigeStars;
     const spent = this.engine.getSpentTalentPoints();

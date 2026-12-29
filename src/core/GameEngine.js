@@ -301,6 +301,28 @@ export class GameEngine {
     return getBranchTheme(this.state.activeThemeIndex);
   }
 
+  /**
+   * Return unlocked bakery theme indices (Branch #1 unlocks 0, Branch #2 unlocks 0..1, etc.).
+   */
+  getUnlockedThemeCount() {
+    return Math.min(BRANCH_THEMES.length, Math.max(1, this.state.branchCount));
+  }
+
+  /**
+   * Switch active bakery décor & music theme freely among unlocked themes.
+   * @param {number} themeIndex
+   */
+  setActiveTheme(themeIndex) {
+    const idx = Math.floor(themeIndex);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.getUnlockedThemeCount()) {
+      return false;
+    }
+    this.state.activeThemeIndex = idx;
+    this.emit('themeChanged', { themeIndex: idx, theme: getBranchTheme(idx) });
+    this.emit('stateChanged', this.state);
+    return true;
+  }
+
   getStarMultiplier() {
     return getStarMultiplier(this.state.prestigeStars);
   }
@@ -1155,7 +1177,8 @@ export class GameEngine {
     const catIdx = order.catVariant % CAT_VARIANTS.length;
     const catDef = CAT_VARIANTS[catIdx];
     const oldLv = getCatAffinityLevel(this.state.catAffinity[catIdx] || 0);
-    const heartGain = (order.isVip ? 2 : 1) + (order.targetTier === catDef.favTier ? 1 : 0);
+    const isFavorite = order.targetTier === catDef.favTier;
+    const heartGain = (order.isVip ? 2 : 1) + (isFavorite ? 1 : 0);
     this.state.catAffinity[catIdx] = (this.state.catAffinity[catIdx] || 0) + heartGain;
     const newLv = getCatAffinityLevel(this.state.catAffinity[catIdx]);
     if (newLv > oldLv) {
@@ -1165,9 +1188,9 @@ export class GameEngine {
     this._addFeverProgress(order.isVip ? VIP_FEVER_GAIN : 35);
     this._checkAchievements();
 
-    this.emit('orderDelivered', { cellIdx, order, reward, heartGain });
+    this.emit('orderDelivered', { cellIdx, order, reward, heartGain, isFavorite });
     this.emit('stateChanged', this.state);
-    return { success: true, reward, order, heartGain };
+    return { success: true, reward, order, heartGain, isFavorite };
   }
 
   /**

@@ -676,6 +676,17 @@ export function runAllTests() {
     assert(engine.getOnboardingStep() === -1, 'onboarding complete (-1)');
   });
 
+  test('Theme Wardrobe allows switching freely among unlocked themes and rejects locked ones', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    assert(engine.getUnlockedThemeCount() === 1, 'Branch #1 unlocks 1 theme');
+    assert(engine.setActiveTheme(1) === false, 'locked Matcha theme rejected on Branch #1');
+    engine.state.branchCount = 3;
+    assert(engine.getUnlockedThemeCount() === 3, 'Branch #3 unlocks 3 themes');
+    assert(engine.setActiveTheme(2) === true && engine.state.activeThemeIndex === 2, 'switched to Starlight theme');
+    assert(engine.setActiveTheme(0) === true && engine.state.activeThemeIndex === 0, 'switched back to Strawberry theme');
+    assert(engine.setActiveTheme(3) === false, 'still rejects locked Honey theme (#4)');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

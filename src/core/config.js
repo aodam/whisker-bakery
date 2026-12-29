@@ -63,19 +63,28 @@ export const SAVE_STORAGE_KEY = 'whisker_bakery_save_v1';
  * 12-tier dessert evolution chain.
  */
 export const DESSERTS = [
-  { tier: 1,  id: 'dough',      en: 'Butter Dough',     zh: '奶油面团',   incomePerSec: 1,     primary: '#F6E2B3', accent: '#E6C27A' },
-  { tier: 2,  id: 'cookie',     en: 'Choco Cookie',     zh: '曲奇饼干',   incomePerSec: 2.6,   primary: '#D99B52', accent: '#6B3E26' },
-  { tier: 3,  id: 'donut',      en: 'Berry Donut',      zh: '草莓甜甜圈', incomePerSec: 6.5,   primary: '#FF8FA3', accent: '#F4C078' },
-  { tier: 4,  id: 'cupcake',    en: 'Vanilla Cupcake',  zh: '香草纸杯',   incomePerSec: 16,    primary: '#FFF3E0', accent: '#FF6B8B' },
-  { tier: 5,  id: 'mochi',      en: 'Berry Mochi',      zh: '草莓大福',   incomePerSec: 40,    primary: '#FFE5EC', accent: '#E63946' },
-  { tier: 6,  id: 'matcha',     en: 'Matcha Roll',      zh: '抹茶瑞士卷', incomePerSec: 100,   primary: '#80B918', accent: '#F4FCE3' },
-  { tier: 7,  id: 'pudding',    en: 'Caramel Pudding',  zh: '焦糖布丁',   incomePerSec: 260,   primary: '#FFD166', accent: '#9C4A1A' },
-  { tier: 8,  id: 'tart',       en: 'Blueberry Tart',   zh: '蓝莓芝士挞', incomePerSec: 680,   primary: '#7B6CF6', accent: '#F2C57C' },
-  { tier: 9,  id: 'macaron',    en: 'Macaron Tower',    zh: '马卡龙塔',   incomePerSec: 1800,  primary: '#FF99C8', accent: '#A9DEF9' },
-  { tier: 10, id: 'croissant',  en: 'Golden Croissant', zh: '黄金可颂',   incomePerSec: 4800,  primary: '#F4A261', accent: '#FFF1D0' },
-  { tier: 11, id: 'crepe',      en: 'Rainbow Crepe',    zh: '彩虹千层',   incomePerSec: 13000, primary: '#FFADAD', accent: '#9BF6FF' },
-  { tier: 12, id: 'crown_cake', en: 'Royal Crown Cake', zh: '黄金皇冠蛋糕', incomePerSec: 36000, primary: '#FFD700', accent: '#FF5C8A' },
+  { tier: 1,  id: 'dough',      en: 'Butter Dough',     zh: '奶油面团',   incomePerSec: 1,     primary: '#F6E2B3', accent: '#E6C27A', loreEn: 'Kneaded by tiny paws with farm-fresh sweet cream butter.', loreZh: '由小猫肉垫反复轻揉而成，带着清晨黄油的温暖奶香。' },
+  { tier: 2,  id: 'cookie',     en: 'Choco Cookie',     zh: '曲奇饼干',   incomePerSec: 2.6,   primary: '#D99B52', accent: '#6B3E26', loreEn: 'Crisp golden edges packed with melty dark cocoa chips.', loreZh: '刚出炉时边缘酥脆，内里藏着半融化的黑巧豆。' },
+  { tier: 3,  id: 'donut',      en: 'Berry Donut',      zh: '草莓甜甜圈', incomePerSec: 6.5,   primary: '#FF8FA3', accent: '#F4C078', loreEn: 'Fluffy ring dipped in strawberry glaze and rainbow sprinkles.', loreZh: '蓬松绵软的甜圈裹满草莓糖霜，是小橘的心头好。' },
+  { tier: 4,  id: 'cupcake',    en: 'Vanilla Cupcake',  zh: '香草纸杯',   incomePerSec: 16,    primary: '#FFF3E0', accent: '#FF6B8B', loreEn: 'Swirled Madagascar vanilla frosting crowned with a bright cherry.', loreZh: '旋转挤出的香草奶油云朵，顶着一颗晶莹甜樱桃。' },
+  { tier: 5,  id: 'mochi',      en: 'Berry Mochi',      zh: '草莓大福',   incomePerSec: 40,    primary: '#FFE5EC', accent: '#E63946', loreEn: 'Pillow-soft rice mochi hugging a juicy winter strawberry.', loreZh: '软糯拉丝的雪媚娘外皮，包裹一整颗爆汁红颜草莓。' },
+  { tier: 6,  id: 'matcha',     en: 'Matcha Roll',      zh: '抹茶瑞士卷', incomePerSec: 100,   primary: '#80B918', accent: '#F4FCE3', loreEn: 'Stone-ground Uji matcha sponge rolled with whipped Hokkaido cream.', loreZh: '石磨宇治抹茶戚风卷入绵密生乳，微苦回甘超治愈。' },
+  { tier: 7,  id: 'pudding',    en: 'Caramel Pudding',  zh: '焦糖布丁',   incomePerSec: 260,   primary: '#FFD166', accent: '#9C4A1A', loreEn: 'Silky custard with a wobbling amber burnt-caramel glaze.', loreZh: '勺子轻敲就会晃动的嫩滑蛋奶布丁，淋满琥珀焦糖。' },
+  { tier: 8,  id: 'tart',       en: 'Blueberry Tart',   zh: '蓝莓芝士挞', incomePerSec: 680,   primary: '#7B6CF6', accent: '#F2C57C', loreEn: 'Toasted almond crust layered with tangy cheese and wild berries.', loreZh: '酥香杏仁塔底配绵润流心芝士，铺满饱满野生蓝莓。' },
+  { tier: 9,  id: 'macaron',    en: 'Macaron Tower',    zh: '马卡龙塔',   incomePerSec: 1800,  primary: '#FF99C8', accent: '#A9DEF9', loreEn: 'A pastel Parisian trio of rose, peach, and sea-salt ganache.', loreZh: '玫瑰、白桃与海盐三色法式甜点叠成的小巧梦幻塔。' },
+  { tier: 10, id: 'croissant',  en: 'Golden Croissant', zh: '黄金可颂',   incomePerSec: 4800,  primary: '#F4A261', accent: '#FFF1D0', loreEn: '27 flaky honeycomb layers laminated to golden-brown perfection.', loreZh: '历经 27 层折叠起酥，轻轻一咬满屋飘散焦香黄油味。' },
+  { tier: 11, id: 'crepe',      en: 'Rainbow Crepe',    zh: '彩虹千层',   incomePerSec: 13000, primary: '#FFADAD', accent: '#9BF6FF', loreEn: 'Paper-thin pastel crepes stacked with featherlight fruit cream.', loreZh: '二十余层薄如蝉翼的彩虹班戟，夹着清新果香奶油。' },
+  { tier: 12, id: 'crown_cake', en: 'Royal Crown Cake', zh: '黄金皇冠蛋糕', incomePerSec: 36000, primary: '#FFD700', accent: '#FF5C8A', loreEn: 'The legendary Whisker Bakery masterpiece crowned in edible gold.', loreZh: '喵呜烘焙屋的镇店传奇，缀以可食用金箔皇冠的梦幻蛋糕。' },
 ];
+
+export const CAT_QUIPS = {
+  normalEn: ['Purr-fectly sweet!', 'So warm & cozy~', 'Yum! Best bakery!', 'Meow-velous!', 'Baked with love~'],
+  normalZh: ['好香甜喵~', '刚出炉太治愈啦！', '全镇最好吃的店！', '喵呜~ 幸福感满满', '下次还来光顾喵~'],
+  favEn: ['My absolute favorite! ♥', 'How did you know?! ♥', 'Dream pastry!! Purrr~ ♥'],
+  favZh: ['这是我最爱的甜品喵！♥', '店长太懂我啦！♥', '开心到踩奶喵~ ♥'],
+  vipEn: ['Royal perfection! 👑', 'Exquisite craftsmanship!', 'Worth every gold coin!'],
+  vipZh: ['御膳级美味！👑', '这手艺值得三倍小费！', '不愧是招牌名店喵！'],
+};
 
 export const CAT_VARIANTS = [
   { id: 0, en: 'Marmalade', zh: '小橘', body: '#F4A261', ear: '#E76F51', stripe: '#D67B34', collar: '#4ECDC4', favTier: 3, perkKey: 'orderTips',   perkPerLv: 0.06 },

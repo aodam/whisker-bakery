@@ -8,7 +8,7 @@
  *  - Interactive bottom action bar: Magic Oven + Sort + Drag-to-Sell Recycle Bin
  */
 
-import { BOARD_COLS, MAX_BOARD_SIZE, getDessert, getSellValue, getSpawnTier } from '../core/config.js';
+import { BOARD_COLS, CAT_QUIPS, MAX_BOARD_SIZE, getDessert, getSellValue, getSpawnTier } from '../core/config.js';
 import { formatCoins, t } from '../core/i18n.js';
 import { drawCatCustomer, drawDessert, drawGiftBox, drawHeart, drawStar, roundRectPath } from './ProceduralArt.js';
 
@@ -78,6 +78,18 @@ export class CanvasRenderer {
     this.particles = [];
     /** @type {{ x: number, y: number, text: string, color: string, life: number, maxLife: number, scale: number }[]} */
     this.floaters = [];
+    /** @type {{ x: number, y: number, text: string, accent: string, life: number, maxLife: number }[]} */
+    this.quipBubbles = [];
+    /** @type {{ x: number, y: number, r: number, vx: number, vy: number, phase: number, rot: number }[]} */
+    this._ambientMotes = Array.from({ length: 18 }, (_, i) => ({
+      x: ((i * 73) % 100) / 100,
+      y: ((i * 41) % 100) / 100,
+      r: 3 + (i % 4) * 1.4,
+      vx: (i % 2 === 0 ? 1 : -1) * (4 + (i % 5) * 2),
+      vy: 6 + (i % 4) * 3.5,
+      phase: i * 0.9,
+      rot: i * 0.6,
+    }));
 
     /** @type {{ cellIdx: number, tier: number, x: number, y: number, liftY?: number, hoverCell: number, hoverOrderId: string | null, hoverSell: boolean } | null} */
     this.dragState = null;
@@ -291,7 +303,7 @@ export class CanvasRenderer {
       }
     });
 
-    this.engine.on('orderDelivered', ({ order, reward, heartGain }) => {
+    this.engine.on('orderDelivered', ({ order, reward, heartGain, isFavorite }) => {
       const target = this.layout.orderRects.find((o) => o.orderId === order.id);
       const cx = target ? target.rect.x + target.rect.w / 2 : this.width / 2;
       const cy = target ? target.rect.y + target.rect.h / 2 : this.layout.counterRect.y + 40;
@@ -303,6 +315,24 @@ export class CanvasRenderer {
       if (heartGain && heartGain >= 2) {
         this.spawnFloater(cx, cy - 32, `+${heartGain} ♥`, '#FF5C8A', 1.05);
       }
+
+      // Cozy Cat Speech Quip Bubble!
+      const isZh = this.engine.state.locale === 'zh';
+      const pool = order.isVip
+        ? (isZh ? CAT_QUIPS.vipZh : CAT_QUIPS.vipEn)
+        : isFavorite
+          ? (isZh ? CAT_QUIPS.favZh : CAT_QUIPS.favEn)
+          : (isZh ? CAT_QUIPS.normalZh : CAT_QUIPS.normalEn);
+      const quip = pool[Math.floor(Math.random() * pool.length)];
+      if (this.quipBubbles.length >= 2) this.quipBubbles.shift();
+      this.quipBubbles.push({
+        x: Math.max(84, Math.min(this.width - 84, cx)),
+        y: Math.max(36, cy - 28),
+        text: quip,
+        accent: order.isVip ? '#D97706' : isFavorite ? '#DB2777' : '#5C3D2E',
+        life: 0,
+        maxLife: 1.75,
+      });
     });
 
     this.engine.on('catLevelUp', ({ cat, newLevel }) => {
@@ -690,6 +720,16 @@ export class CanvasRenderer {
       f.y -= 42 * dtSec;
     }
 
+    for (let i = this.quipBubbles.length - 1; i >= 0; i--) {
+      const qb = this.quipBubbles[i];
+      qb.life += dtSec;
+      if (qb.life >= qb.maxLife) {
+        this.quipBubbles.splice(i, 1);
+      } else {
+        qb.y -= 10 * dtSec;
+      }
+    }
+
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -701,6 +741,7 @@ export class CanvasRenderer {
     }
 
     this._drawBackground(ctx);
+    this._drawAmbientMotes(ctx, dtSec);
     this._drawEventBanner(ctx);
     this._drawCounterAndOrders(ctx);
     this._drawBoard(ctx);
@@ -751,6 +792,60 @@ export class CanvasRenderer {
       ctx.strokeRect(3, 3, this.width - 6, this.height - 6);
       ctx.restore();
     }
+  }
+
+  /**
+   * Gentle theme-aware background particles (sugar petals, Kyoto sakura, starlight motes, honey bokeh).
+   * Automatically skipped if OS prefers-reduced-motion is enabled.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} dtSec
+   */
+  _drawAmbientMotes(ctx, dtSec) {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    const themeIdx = this.engine.state.activeThemeIndex % 4;
+    ctx.save();
+    for (const m of this._ambientMotes) {
+      const dirY = themeIdx === 3 ? -1 : 1; // Honey bokeh floats gently upward
+      m.y = (m.y + (dirY * m.vy * dtSec) / Math.max(260, this.height) + 1) % 1;
+      m.x = (m.x + ((m.vx + Math.sin(this.time * 1.1 + m.phase) * 8) * dtSec) / Math.max(300, this.width) + 1) % 1;
+      m.rot += dtSec * 0.7;
+
+      const px = m.x * this.width;
+      const py = 24 + m.y * (this.height - 32);
+
+      if (themeIdx === 1) {
+        // Kyoto Matcha: drifting soft pink sakura petals
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(m.rot);
+        ctx.fillStyle = 'rgba(255, 173, 198, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, m.r * 1.15, m.r * 0.62, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (themeIdx === 2) {
+        // Starlight Berry: twinkling pastel starlight motes
+        const tw = 0.22 + 0.32 * (0.5 + 0.5 * Math.sin(this.time * 3.2 + m.phase));
+        ctx.globalAlpha = tw;
+        drawStar(ctx, px, py, m.r * 0.95, '#FFF5BA', '#A79EE0');
+        ctx.globalAlpha = 1;
+      } else if (themeIdx === 3) {
+        // Royal Honey: rising warm golden bokeh
+        ctx.fillStyle = 'rgba(255, 211, 102, 0.32)';
+        ctx.beginPath();
+        ctx.arc(px, py, m.r * 1.25, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Strawberry Cream: floating sugar-pink warm dust
+        ctx.fillStyle = m.phase % 2 > 1 ? 'rgba(255, 143, 163, 0.24)' : 'rgba(255, 255, 255, 0.48)';
+        ctx.beginPath();
+        ctx.arc(px, py, m.r * 0.95, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   /**
@@ -1588,6 +1683,27 @@ export class CanvasRenderer {
       ctx.strokeText(f.text, f.x, f.y);
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, f.x, f.y);
+      ctx.restore();
+    }
+
+    for (const qb of this.quipBubbles) {
+      const p = qb.life / qb.maxLife;
+      const alpha = p < 0.14 ? p / 0.14 : Math.max(0, 1 - Math.pow((p - 0.14) / 0.86, 2));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '800 11.5px "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const tw = Math.min(this.width - 28, ctx.measureText(qb.text).width + 20);
+      const th = 24;
+      roundRectPath(ctx, qb.x - tw / 2, qb.y - th / 2, tw, th, 12);
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.96)';
+      ctx.fill();
+      ctx.strokeStyle = qb.accent;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.fillStyle = qb.accent;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(qb.text, qb.x, qb.y + 0.5, tw - 12);
       ctx.restore();
     }
   }
