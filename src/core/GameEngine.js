@@ -17,6 +17,9 @@ import {
   COMBO_WINDOW_MS,
   COMBO_MAX,
   COMBO_BONUS_PER_STEP,
+  CRIT_BAKE_BASE_CHANCE,
+  CRIT_BAKE_EVENT_BONUS,
+  CRIT_BAKE_TALENT_BONUS,
   BOOST_DURATION_SEC,
   BOOST_MULTIPLIER,
   BOOST_COOLDOWN_SEC,
@@ -93,6 +96,7 @@ import { detectDefaultLocale } from './i18n.js';
  *   totalUpgradesBought: number,
  *   giftsOpened: number,
  *   vipOrdersCompleted: number,
+ *   critBakesCount: number,
  *   questIndex: number,
  *   repeatQuestBaseOrders: number,
  *   prestigeStars: number,
@@ -245,6 +249,7 @@ export class GameEngine {
       totalUpgradesBought: 0,
       giftsOpened: 0,
       vipOrdersCompleted: 0,
+      critBakesCount: 0,
       questIndex: 0,
       repeatQuestBaseOrders: 0,
       prestigeStars: 0,
@@ -621,11 +626,69 @@ export class GameEngine {
   }
 
   /**
-   * Spawn a dessert from the oven into a random empty slot.
+   * Current critical bake probability (spawns +1 tier golden pastry straight from oven!).
+   */
+  getCritBakeChance() {
+    let chance = CRIT_BAKE_BASE_CHANCE;
+    if (this.state.activeEvent?.id === 'golden_oven') chance += CRIT_BAKE_EVENT_BONUS;
+    if (this.state.talents.richGifts) chance += CRIT_BAKE_TALENT_BONUS;
+    return Math.min(0.45, chance);
+  }
+
+  /**
+   * Find the most helpful mergeable pair on the board for idle visual hints.
+   * Prefers pairs that produce an active order's targetTier, while avoiding breaking
+   * the only ready copy of an active order unless 3+ copies exist.
+   * @returns {[number, number] | null}
+   */
+  findHintPair() {
+    const size = this.getBoardSize();
+    const orderTiers = new Set(this.state.orders.map((o) => o.targetTier));
+    /** @type {Map<number, number[]>} */
+    const byTier = new Map();
+    for (let i = 0; i < size; i++) {
+      if (i === this.lockedCellIdx) continue;
+      const it = this.state.board[i];
+      if (!it || it.isGift || it.tier >= MAX_TIER) continue;
+      if (!byTier.has(it.tier)) byTier.set(it.tier, []);
+      byTier.get(it.tier).push(i);
+    }
+
+    /** @type {[number, number] | null} */
+    let fallback = null;
+    const tiersDesc = Array.from(byTier.keys()).sort((a, b) => b - a);
+    for (const tier of tiersDesc) {
+      const cells = byTier.get(tier);
+      if (!cells || cells.length < 2) continue;
+      // Don't suggest merging away the sole/pair copy needed for an active order
+      if (orderTiers.has(tier) && cells.length < 3) continue;
+      // Highest priority: merges directly into an active order's desired tier!
+      if (orderTiers.has(tier + 1)) {
+        return [cells[0], cells[1]];
+      }
+      if (!fallback) fallback = [cells[0], cells[1]];
+    }
+    return fallback;
+  }
+
+  /**
+   * Guided 3-step micro-onboarding progression (-1 once complete).
+   * 0 = Merge starter desserts | 1 = Serve first cat customer | 2 = Buy first upgrade
+   */
+  getOnboardingStep() {
+    if (this.state.totalMergesCompleted === 0) return 0;
+    if (this.state.totalOrdersCompleted === 0) return 1;
+    if (this.state.totalUpgradesBought === 0 && this.getAffordableUpgradeCount() > 0) return 2;
+    return -1;
+  }
+
+  /**
+   * Spawn a dessert from the oven into a random empty slot (with Golden Critical Bake chance!).
    * @param {number} [preferredIdx]
+   * @param {{ forceCrit?: boolean, noCrit?: boolean }} [opts]
    * @returns {number} cell index or -1 if board full
    */
-  spawnFromOven(preferredIdx) {
+  spawnFromOven(preferredIdx, opts = {}) {
     const empty = this.getEmptyIndices();
     if (empty.length === 0) {
       this.emit('boardFull');
@@ -634,15 +697,21 @@ export class GameEngine {
     const idx = (preferredIdx !== undefined && preferredIdx < this.getBoardSize() && !this.state.board[preferredIdx])
       ? preferredIdx
       : empty[Math.floor(this._rng() * empty.length)];
-    const tier = getSpawnTier(this.state.upgrades.baseTier);
+    const baseTier = getSpawnTier(this.state.upgrades.baseTier);
+    const canCrit = !opts.noCrit && baseTier < MAX_TIER && (opts.forceCrit || this.state.totalMergesCompleted >= 1);
+    const isCrit = Boolean(canCrit && (opts.forceCrit || this._rng() < this.getCritBakeChance()));
+    const tier = isCrit ? Math.min(MAX_TIER, baseTier + 1) : baseTier;
     const item = {
       id: this._nextId('item'),
       tier,
       createdAt: this._now(),
     };
     this.state.board[idx] = item;
+    if (isCrit) {
+      this.state.critBakesCount += 1;
+    }
     this._recordTierUnlocked(tier);
-    this.emit('spawn', { index: idx, item });
+    this.emit('spawn', { index: idx, item, isCrit });
     this.emit('stateChanged', this.state);
     return idx;
   }
@@ -1787,6 +1856,7 @@ export class GameEngine {
           : Object.values(upgrades).reduce((a, b) => a + b, 0),
         giftsOpened: typeof parsed.giftsOpened === 'number' ? Math.max(0, Math.floor(parsed.giftsOpened)) : 0,
         vipOrdersCompleted: typeof parsed.vipOrdersCompleted === 'number' ? Math.max(0, Math.floor(parsed.vipOrdersCompleted)) : 0,
+        critBakesCount: typeof parsed.critBakesCount === 'number' ? Math.max(0, Math.floor(parsed.critBakesCount)) : 0,
         questIndex: typeof parsed.questIndex === 'number' ? Math.max(0, Math.floor(parsed.questIndex)) : 0,
         repeatQuestBaseOrders: typeof parsed.repeatQuestBaseOrders === 'number' ? Math.max(0, Math.floor(parsed.repeatQuestBaseOrders)) : 0,
         prestigeStars: typeof parsed.prestigeStars === 'number' ? Math.max(0, Math.floor(parsed.prestigeStars)) : 0,

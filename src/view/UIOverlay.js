@@ -487,8 +487,9 @@ export class UIOverlay {
     this.engine.on('comboMilestone', ({ combo }) => {
       this.sound.playComboMilestone(combo);
     });
-    this.engine.on('spawn', () => {
-      this.sound.playSpawn();
+    this.engine.on('spawn', ({ isCrit }) => {
+      if (isCrit) this.sound.playCritBake();
+      else this.sound.playSpawn();
     });
     this.engine.on('orderDelivered', () => {
       this.sound.playOrderDelivered();
@@ -554,6 +555,27 @@ export class UIOverlay {
     if (this.sidePanel.classList.contains('drawer-open')) {
       this.sidePanel.classList.remove('drawer-open');
       this.drawerBackdrop.classList.add('hidden');
+    }
+  }
+
+  /**
+   * Keyboard shortcut helper (Q): claim current milestone quest if completed.
+   */
+  triggerQuickQuest() {
+    const res = this.engine.claimCurrentQuest();
+    if (res.claimed) {
+      this.sound.playQuestClaim();
+      this.saveManager.saveNow();
+      this.updateHUD();
+    }
+  }
+
+  /**
+   * Keyboard shortcut helper (E): trigger 2x Boost if ready.
+   */
+  triggerQuickBoost() {
+    if (!this.btnBoost.disabled) {
+      this.btnBoost.click();
     }
   }
 
@@ -793,6 +815,7 @@ export class UIOverlay {
       { label: t(loc, 'stats.totalOrders'),   val: st.totalOrdersCompleted.toLocaleString() },
       { label: t(loc, 'stats.vipOrders'),       val: st.vipOrdersCompleted.toLocaleString() },
       { label: t(loc, 'stats.giftsOpened'),     val: st.giftsOpened.toLocaleString() },
+      { label: t(loc, 'stats.critBakes'),       val: st.critBakesCount.toLocaleString() },
       { label: t(loc, 'stats.eventsTriggered'), val: st.eventsTriggered.toLocaleString() },
       { label: t(loc, 'stats.fastestBranch'),   val: st.fastestBranchSec ? formatDuration(st.fastestBranchSec, loc) : t(loc, 'stats.notYet') },
     ];

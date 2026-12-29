@@ -37,6 +37,12 @@ async function bootstrap() {
     onEscapeModal: () => {
       ui.closeTopModal();
     },
+    onQuickQuest: () => {
+      ui.triggerQuickQuest();
+    },
+    onQuickBoost: () => {
+      ui.triggerQuickBoost();
+    },
   });
 
   // Sync portal-level mute settings (e.g. CrazyGames mute button)

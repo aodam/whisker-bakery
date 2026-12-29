@@ -62,7 +62,7 @@ export class CanvasRenderer {
     /** @type {Map<string, number>} */
     this.orderSlide = new Map();
 
-    /** @type {{ fromX: number, fromY: number, toX: number, toY: number, tier: number, t: number, dur: number, targetCell?: number, arcHeight?: number }[]} */
+    /** @type {{ fromX: number, fromY: number, toX: number, toY: number, tier: number, t: number, dur: number, targetCell?: number, arcHeight?: number, isCrit?: boolean }[]} */
     this.flyingAnims = [];
     /** @type {Set<number>} Cells temporarily hidden while an oven spawn arc is in flight */
     this._inFlightSpawnCells = new Set();
@@ -72,6 +72,7 @@ export class CanvasRenderer {
     this.screenShake = 0;
     this.screenShakeMag = 0;
     this._steamTimer = 0;
+    this.lastUserActionTime = 0;
 
     /** @type {{ x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number, color: string, kind: 'circle' | 'star' | 'heart' | 'steam' }[]} */
     this.particles = [];
@@ -85,7 +86,7 @@ export class CanvasRenderer {
   }
 
   _bindEngineEvents() {
-    this.engine.on('spawn', ({ index, item }) => {
+    this.engine.on('spawn', ({ index, item, isCrit }) => {
       const cell = this.layout.cellRects[index];
       const o = this.layout.ovenRect;
       if (cell && o && item) {
@@ -97,15 +98,19 @@ export class CanvasRenderer {
           toY: cell.y + cell.h / 2,
           tier: item.tier,
           t: 0,
-          dur: 0.21,
+          dur: isCrit ? 0.25 : 0.21,
           targetCell: index,
-          arcHeight: 42,
+          arcHeight: isCrit ? 58 : 42,
+          isCrit: Boolean(isCrit),
         });
-        this.spawnParticles(o.x + o.h * 0.52, o.y + 4, 'rgba(255, 250, 240, 0.85)', 4, 'steam');
+        this.spawnParticles(o.x + o.h * 0.52, o.y + 4, isCrit ? '#FFD700' : 'rgba(255, 250, 240, 0.85)', isCrit ? 10 : 4, isCrit ? 'star' : 'steam');
+        if (isCrit) {
+          this.triggerShake(1.9, 0.13);
+        }
       } else {
         this.cellScale[index] = 0.25;
       }
-      this.ovenScale = 1.1;
+      this.ovenScale = isCrit ? 1.18 : 1.1;
     });
 
     this.engine.on('boardEvolved', ({ newTier, indices }) => {
@@ -495,6 +500,13 @@ export class CanvasRenderer {
   }
 
   /**
+   * Reset idle merge-hint timer whenever player actively interacts.
+   */
+  markUserActive() {
+    this.lastUserActionTime = this.time;
+  }
+
+  /**
    * Subtle damped camera shake for satisfying merges & milestones.
    * @param {number} magnitude px
    * @param {number} durationSec
@@ -609,8 +621,20 @@ export class CanvasRenderer {
       if (a.t >= a.dur) {
         if (typeof a.targetCell === 'number') {
           this._inFlightSpawnCells.delete(a.targetCell);
-          this.cellScale[a.targetCell] = 1.28;
-          this.spawnParticles(a.toX, a.toY, '#FFF1D0', 7, 'circle');
+          this.cellScale[a.targetCell] = a.isCrit ? 1.44 : 1.28;
+          if (a.isCrit) {
+            this.spawnRing(a.toX, a.toY, this.layout.cellSize * 0.95, '#FFD700', 0.4);
+            this.spawnParticles(a.toX, a.toY, '#FFD700', 14, 'star');
+            this.spawnFloater(
+              a.toX,
+              a.toY - 14,
+              `✨ ${t(this.engine.state.locale, 'critBakeToast', { v: a.tier })}`,
+              '#D97706',
+              1.18
+            );
+          } else {
+            this.spawnParticles(a.toX, a.toY, '#FFF1D0', 7, 'circle');
+          }
         }
         this.flyingAnims.splice(i, 1);
       }
@@ -965,6 +989,21 @@ export class CanvasRenderer {
     const { boardRect, cellRects, cellSize } = this.layout;
     const size = this.engine.getBoardSize();
 
+    // Order-ready cell highlighting sets (VIP gold vs regular emerald)
+    /** @type {Set<number>} */
+    const normalOrderTiers = new Set();
+    /** @type {Set<number>} */
+    const vipOrderTiers = new Set();
+    for (const o of this.engine.state.orders) {
+      if (o.isVip) vipOrderTiers.add(o.targetTier);
+      else normalOrderTiers.add(o.targetTier);
+    }
+
+    // Idle merge-pair hint after 4.5s of no manual action
+    const showHint = !this.dragState && (this.time - this.lastUserActionTime >= 4.5) && this.engine.getOnboardingStep() !== 0;
+    const hintPair = showHint ? this.engine.findHintPair() : null;
+    const hintSet = new Set(hintPair || []);
+
     ctx.save();
     roundRectPath(ctx, boardRect.x, boardRect.y, boardRect.w, boardRect.h, 20);
     ctx.fillStyle = theme.board;
@@ -990,6 +1029,9 @@ export class CanvasRenderer {
         (this.dragState && this.dragState.hoverCell === i && !isSource) ||
         (!this.dragState && this.hoverCellIdx === i && item)
       );
+      const isVipMatch = Boolean(!isSource && item && !item.isGift && vipOrderTiers.has(item.tier));
+      const isNormalMatch = Boolean(!isSource && item && !item.isGift && !isVipMatch && normalOrderTiers.has(item.tier));
+      const isHintCell = Boolean(!isSource && hintSet.has(i));
 
       roundRectPath(ctx, cell.x, cell.y, cell.w, cell.h, 13);
       if (isHovered && isMergeTarget) {
@@ -998,6 +1040,12 @@ export class CanvasRenderer {
         ctx.fillStyle = '#FFF8D6';
       } else if (item?.isGift) {
         ctx.fillStyle = '#FFF6DE';
+      } else if (isVipMatch) {
+        ctx.fillStyle = '#FFFBEB';
+      } else if (isNormalMatch) {
+        ctx.fillStyle = '#F3FFF7';
+      } else if (isHintCell) {
+        ctx.fillStyle = '#FFF5F8';
       } else if (isHovered) {
         ctx.fillStyle = '#FFFFFF';
       } else {
@@ -1012,6 +1060,18 @@ export class CanvasRenderer {
       } else if (item?.isGift) {
         ctx.strokeStyle = '#FF8FA3';
         ctx.lineWidth = 2.4;
+      } else if (isVipMatch) {
+        const glow = 0.65 + Math.sin(this.time * 6.5) * 0.3;
+        ctx.strokeStyle = `rgba(245, 158, 11, ${glow})`;
+        ctx.lineWidth = 2.8;
+      } else if (isNormalMatch) {
+        const glow = 0.6 + Math.sin(this.time * 5.5) * 0.28;
+        ctx.strokeStyle = `rgba(82, 183, 136, ${glow})`;
+        ctx.lineWidth = 2.5;
+      } else if (isHintCell) {
+        const glow = 0.5 + Math.sin(this.time * 6) * 0.35;
+        ctx.strokeStyle = `rgba(255, 117, 143, ${glow})`;
+        ctx.lineWidth = 2.5;
       } else if (isHovered && !this.dragState) {
         ctx.strokeStyle = '#D99B52';
         ctx.lineWidth = 2.2;
@@ -1026,7 +1086,8 @@ export class CanvasRenderer {
         if (isSource) ctx.globalAlpha = 0.28;
         const cx = cell.x + cell.w / 2;
         const cy = cell.y + cell.h / 2;
-        const sc = this.cellScale[i];
+        const hintPulse = isHintCell ? 1 + Math.sin(this.time * 6) * 0.055 : 1;
+        const sc = this.cellScale[i] * hintPulse;
         ctx.translate(cx, cy);
         ctx.scale(sc, sc);
         if (item.isGift) {
@@ -1038,6 +1099,27 @@ export class CanvasRenderer {
           });
         }
         ctx.restore();
+
+        // Compact corner order-ready indicator dot (so player never misses or accidentally merges away!)
+        if ((isVipMatch || isNormalMatch) && cellSize >= 32) {
+          const dotR = Math.max(6.5, Math.min(9, cellSize * 0.13));
+          const dx = cell.x + dotR + 3;
+          const dy = cell.y + dotR + 3;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(dx, dy, dotR, 0, Math.PI * 2);
+          ctx.fillStyle = isVipMatch ? '#F59E0B' : '#52B788';
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `900 ${Math.round(dotR * 1.15)}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(isVipMatch ? '★' : '✓', dx, dy + 0.5);
+          ctx.restore();
+        }
       }
     }
 
@@ -1141,67 +1223,118 @@ export class CanvasRenderer {
   }
 
   /**
+   * 3-Step guided first-time micro-onboarding (Merge -> Serve Cat -> First Upgrade).
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawTutorialHint(ctx) {
-    if (this.engine.state.totalMergesCompleted > 0 || this.dragState) return;
-    const size = this.engine.getBoardSize();
-    let idxA = -1;
-    let idxB = -1;
-    for (let i = 0; i < size; i++) {
-      const a = this.engine.state.board[i];
-      if (!a || a.isGift) continue;
-      for (let j = i + 1; j < size; j++) {
-        const b = this.engine.state.board[j];
-        if (b && !b.isGift && b.tier === a.tier) {
-          idxA = i;
-          idxB = j;
-          break;
+    if (this.dragState) return;
+    const step = this.engine.getOnboardingStep();
+    if (step < 0) return;
+
+    const loc = this.engine.state.locale;
+    const drawBanner = (/** @type {string} */ msg, /** @type {string} */ bg) => {
+      ctx.save();
+      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+      const maxW = this.layout.boardRect.w - 14;
+      const tw = Math.min(maxW, ctx.measureText(msg).width + 24);
+      const tx = this.layout.boardRect.x + this.layout.boardRect.w / 2;
+      const ty = this.layout.boardRect.y + this.layout.boardRect.h - 14;
+      roundRectPath(ctx, tx - tw / 2, ty - 13, tw, 24, 12);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.fillStyle = '#FFF8F0';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(msg, tx, ty - 1, tw - 12);
+      ctx.restore();
+    };
+
+    if (step === 0) {
+      const size = this.engine.getBoardSize();
+      let idxA = -1;
+      let idxB = -1;
+      for (let i = 0; i < size; i++) {
+        const a = this.engine.state.board[i];
+        if (!a || a.isGift) continue;
+        for (let j = i + 1; j < size; j++) {
+          const b = this.engine.state.board[j];
+          if (b && !b.isGift && b.tier === a.tier) {
+            idxA = i;
+            idxB = j;
+            break;
+          }
         }
+        if (idxA >= 0) break;
       }
-      if (idxA >= 0) break;
+      if (idxA < 0 || idxB < 0) return;
+
+      const cA = this.layout.cellRects[idxA];
+      const cB = this.layout.cellRects[idxB];
+      const ax = cA.x + cA.w / 2;
+      const ay = cA.y + cA.h / 2;
+      const bx = cB.x + cB.w / 2;
+      const by = cB.y + cB.h / 2;
+
+      const phase = (this.time * 0.85) % 1;
+      const ease = phase < 0.7 ? phase / 0.7 : 1;
+      const hx = ax + (bx - ax) * ease;
+      const hy = ay + (by - ay) * ease + 16;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 117, 143, 0.75)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👆', hx, hy);
+      ctx.restore();
+
+      drawBanner(t(loc, 'tutorialHint'), 'rgba(92, 61, 46, 0.9)');
+      return;
     }
-    if (idxA < 0 || idxB < 0) return;
 
-    const cA = this.layout.cellRects[idxA];
-    const cB = this.layout.cellRects[idxB];
-    const ax = cA.x + cA.w / 2;
-    const ay = cA.y + cA.h / 2;
-    const bx = cB.x + cB.w / 2;
-    const by = cB.y + cB.h / 2;
+    if (step === 1 && this.engine.state.orders.length > 0 && this.layout.orderRects.length > 0) {
+      const ord = this.engine.state.orders[0];
+      const slot = this.layout.orderRects[0];
+      const matchIdx = this.engine.state.board.findIndex((it) => it && !it.isGift && it.tier === ord.targetTier);
+      if (matchIdx >= 0 && slot) {
+        const cell = this.layout.cellRects[matchIdx];
+        const sx = cell.x + cell.w / 2;
+        const sy = cell.y + cell.h / 2;
+        const tx = slot.rect.x + slot.rect.w / 2;
+        const ty = slot.rect.y + slot.rect.h - 10;
+        const phase = (this.time * 0.9) % 1;
+        const ease = phase < 0.72 ? phase / 0.72 : 1;
 
-    const phase = (this.time * 0.85) % 1;
-    const ease = phase < 0.7 ? phase / 0.7 : 1;
-    const hx = ax + (bx - ax) * ease;
-    const hy = ay + (by - ay) * ease + 16;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(82, 183, 136, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '22px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('👆', sx + (tx - sx) * ease, sy + (ty - sy) * ease + 12);
+        ctx.restore();
+        drawBanner(t(loc, 'tutorialServe'), 'rgba(58, 148, 105, 0.93)');
+      }
+      return;
+    }
 
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 117, 143, 0.75)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 5]);
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.font = '24px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('👆', hx, hy);
-
-    const hintText = t(this.engine.state.locale, 'tutorialHint');
-    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
-    const maxW = this.layout.boardRect.w - 16;
-    const tw = Math.min(maxW, ctx.measureText(hintText).width + 22);
-    const tx = this.layout.boardRect.x + this.layout.boardRect.w / 2;
-    const ty = this.layout.boardRect.y + this.layout.boardRect.h - 14;
-    roundRectPath(ctx, tx - tw / 2, ty - 13, tw, 24, 12);
-    ctx.fillStyle = 'rgba(92, 61, 46, 0.9)';
-    ctx.fill();
-    ctx.fillStyle = '#FFF8F0';
-    ctx.fillText(hintText, tx, ty - 1, tw - 12);
-    ctx.restore();
+    if (step === 2) {
+      drawBanner(t(loc, 'tutorialUpgrade'), 'rgba(217, 119, 6, 0.92)');
+    }
   }
 
   /**

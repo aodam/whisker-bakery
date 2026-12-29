@@ -16,7 +16,7 @@ export class InputController {
    * @param {import('../core/GameEngine.js').GameEngine} engine
    * @param {import('./CanvasRenderer.js').CanvasRenderer} renderer
    * @param {import('./SoundSynth.js').SoundSynth} sound
-   * @param {{ onAudioToggle?: () => void, onEscapeModal?: () => void }} [hooks]
+   * @param {{ onAudioToggle?: () => void, onEscapeModal?: () => void, onQuickQuest?: () => void, onQuickBoost?: () => void }} [hooks]
    */
   constructor(canvas, engine, renderer, sound, hooks = {}) {
     this.canvas = canvas;
@@ -132,6 +132,7 @@ export class InputController {
   _handleDown(e) {
     if (this._activePointerId !== null) return;
     this.sound.unlock();
+    this.renderer.markUserActive();
     const pt = this._getPoint(e);
     this._downX = pt.x;
     this._downY = pt.y;
@@ -308,13 +309,31 @@ export class InputController {
     if (e.code === 'Space') {
       e.preventDefault();
       this.sound.unlock();
+      this.renderer.markUserActive();
       const res = this.engine.tapOven();
       if (res.boardFull) this.sound.playError();
       else this.sound.playOvenTap();
     } else if (e.code === 'KeyS') {
       this.sound.unlock();
+      this.renderer.markUserActive();
       this.engine.sortBoard();
       this.sound.playSort();
+    } else if (e.code === 'Digit1' || e.code === 'Digit2') {
+      this.sound.unlock();
+      this.renderer.markUserActive();
+      const ord = this.engine.state.orders[e.code === 'Digit1' ? 0 : 1];
+      if (ord) {
+        const res = this.engine.deliverOrderByClick(ord.id);
+        if (!res.success) this.sound.playError();
+      }
+    } else if (e.code === 'KeyQ') {
+      this.sound.unlock();
+      this.renderer.markUserActive();
+      this.hooks.onQuickQuest?.();
+    } else if (e.code === 'KeyE') {
+      this.sound.unlock();
+      this.renderer.markUserActive();
+      this.hooks.onQuickBoost?.();
     } else if (e.code === 'KeyM') {
       const next = !this.engine.state.muted;
       this.engine.setMuted(next);

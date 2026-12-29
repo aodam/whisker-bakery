@@ -20,6 +20,10 @@ export const COMBO_WINDOW_MS = 3200;
 export const COMBO_MAX = 10;
 export const COMBO_BONUS_PER_STEP = 0.2; // +20% merge coins per combo step above 1
 
+export const CRIT_BAKE_BASE_CHANCE = 0.06;
+export const CRIT_BAKE_EVENT_BONUS = 0.08;
+export const CRIT_BAKE_TALENT_BONUS = 0.08;
+
 export const BOOST_DURATION_SEC = 60;
 export const BOOST_MULTIPLIER = 2;
 export const BOOST_COOLDOWN_SEC = 90;
@@ -257,22 +261,22 @@ export const UPGRADES = {
   baseTier: {
     key: 'baseTier',
     icon: '✨',
-    baseCost: 800,
-    costGrowth: 9.5,
+    baseCost: 1100,
+    costGrowth: 10.5,
     maxLevel: 5,
   },
   autoMerge: {
     key: 'autoMerge',
     icon: '🐾',
-    baseCost: 110,
-    costGrowth: 1.85,
+    baseCost: 120,
+    costGrowth: 1.9,
     maxLevel: 12,
   },
   profitMult: {
     key: 'profitMult',
     icon: '💰',
-    baseCost: 90,
-    costGrowth: 1.9,
+    baseCost: 100,
+    costGrowth: 1.98,
     maxLevel: 20,
   },
   expandBoard: {

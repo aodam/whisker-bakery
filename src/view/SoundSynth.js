@@ -425,6 +425,12 @@ export class SoundSynth {
     this._tone(420, 0.11, 'sine', 0.09, 0, 620);
   }
 
+  playCritBake() {
+    this._tone(659.25, 0.12, 'triangle', 0.13, 0);
+    this._tone(987.77, 0.15, 'sine', 0.12, 0.05);
+    this._tone(1318.51, 0.24, 'sine', 0.13, 0.1);
+  }
+
   /**
    * Rising marimba-like chime scaled by tier & combo.
    * @param {number} tier

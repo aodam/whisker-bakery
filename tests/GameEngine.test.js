@@ -627,6 +627,55 @@ export function runAllTests() {
     assert(new Set(ids).size === ids.length, 'zero duplicate item IDs on board');
   });
 
+  test('Golden Critical Bake spawns +1 tier pastry, scales with Golden Oven event & richGifts talent', () => {
+    const engine = new GameEngine({ now: () => 10_000, rng: () => 0.05 });
+    engine.state.totalMergesCompleted = 1;
+    const baseChance = engine.getCritBakeChance();
+    engine.triggerCozyEvent('golden_oven');
+    assert(engine.getCritBakeChance() > baseChance, 'golden_oven boosts crit bake chance');
+    engine.state.prestigeStars = 2;
+    engine.buyTalent('richGifts');
+    assert(engine.getCritBakeChance() >= 0.2, 'richGifts + golden_oven reaches >= 20% crit chance');
+
+    let critFired = false;
+    engine.on('spawn', ({ item, isCrit }) => {
+      if (isCrit && item.tier === 2) critFired = true;
+    });
+    const idx = engine.spawnFromOven(0, { forceCrit: true });
+    assert(idx === 0 && engine.state.board[0]?.tier === 2 && critFired, 'forced crit spawns Lv.2 from Lv.1 oven');
+    assert(engine.state.critBakesCount === 1, 'critBakesCount tracked');
+  });
+
+  test('Smart idle pair hint prioritizes pairs that craft active orders and protects sole order copies', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    engine.state.board.fill(null);
+    engine.state.orders = [{ id: 'ord3', catVariant: 0, targetTier: 3, baseRewardCoins: 100, arrivedAt: 1 }];
+    // Pair of Lv.1 and pair of Lv.2 (Lv.2 merges into Lv.3 which fulfills ord3!)
+    engine.state.board[0] = { id: 'a1', tier: 1, createdAt: 1 };
+    engine.state.board[1] = { id: 'a2', tier: 1, createdAt: 2 };
+    engine.state.board[4] = { id: 'b1', tier: 2, createdAt: 3 };
+    engine.state.board[5] = { id: 'b2', tier: 2, createdAt: 4 };
+    const pair = engine.findHintPair();
+    assert(pair !== null && pair[0] === 4 && pair[1] === 5, 'hint prioritizes crafting active order Lv.3');
+
+    // If board only has 2 copies of Lv.3 (which IS the active order), hint must NOT suggest merging them away!
+    engine.state.board.fill(null);
+    engine.state.board[0] = { id: 'o1', tier: 3, createdAt: 1 };
+    engine.state.board[1] = { id: 'o2', tier: 3, createdAt: 2 };
+    assert(engine.findHintPair() === null, 'hint protects <=2 active order items from accidental merge');
+  });
+
+  test('Guided 3-step micro-onboarding progresses Merge -> Serve -> Upgrade -> Complete', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    assert(engine.getOnboardingStep() === 0, 'step 0: merge starter pair');
+    engine.tryMoveOrMerge(5, 6);
+    assert(engine.getOnboardingStep() === 1, 'step 1: serve first cat');
+    engine.deliverOrderByClick(engine.state.orders[0].id);
+    assert(engine.getOnboardingStep() === 2, 'step 2: buy first affordable upgrade');
+    engine.buyUpgrade('ovenSpeed');
+    assert(engine.getOnboardingStep() === -1, 'onboarding complete (-1)');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');
