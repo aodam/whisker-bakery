@@ -419,6 +419,17 @@ export class CanvasRenderer {
       this.spawnFloater(this.width / 2, this.height * 0.34, `${decor.icon} ${name}!`, '#D97706', 1.25);
     });
 
+    this.engine.on('wheelTokenEarned', () => {
+      this.spawnParticles(this.width / 2, this.layout.counterRect.y + 18, '#FFD700', 14, 'star');
+      this.spawnFloater(
+        this.width / 2,
+        this.layout.counterRect.y + 14,
+        t(this.engine.state.locale, 'wheelTokenReady'),
+        '#D97706',
+        1.15
+      );
+    });
+
     this.engine.on('branchOpened', ({ branchCount }) => {
       this.triggerShake(3.0, 0.22);
       this._inFlightSpawnCells.clear();

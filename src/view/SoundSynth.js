@@ -252,6 +252,8 @@ export class SoundSynth {
     const melodyRow = BGM_MELODY_BARS[barIdx];
     const tr = preset.transpose;
 
+    const cycleMode = this._bgmCycle % 3;
+
     // 1. Warm upright bass (Beat 1 root, Beat 3 gentle fifth/passing tone)
     if (beatInBar === 0) {
       this._bgmNote(m2f(bar.bass + tr), atTime, stepSec * 3.6, 'sine', 0.055, 0.02);
@@ -271,11 +273,15 @@ export class SoundSynth {
       bar.chord.slice(0, 3).forEach((midi, idx) => {
         this._bgmNote(m2f(midi + tr), atTime + idx * 0.016, stepSec * 2.1, 'sine', 0.011, 0.02);
       });
+    } else if (cycleMode === 1 && beatInBar === 3) {
+      // Cycle 1 variation: delicate acoustic harp-like inner chord pluck on beat 3
+      const midNote = bar.chord[Math.min(2, bar.chord.length - 1)];
+      this._bgmNote(m2f(midNote + tr + 12), atTime, stepSec * 1.9, 'sine', 0.009, 0.012);
     }
 
-    // Subtle soft shaker / brush pulse on off-beats during Fever Time
-    if (this._isFever && (beatInBar === 2 || beatInBar === 6)) {
-      this._bgmNote(m2f(96 + tr), atTime, 0.045, 'triangle', 0.009, 0.004);
+    // Subtle soft shaker / bossa brush pulse during Fever Time OR Cycle 2 lounge groove
+    if ((this._isFever || cycleMode === 2) && (beatInBar === 2 || beatInBar === 6)) {
+      this._bgmNote(m2f(96 + tr), atTime, 0.042, 'triangle', this._isFever ? 0.009 : 0.0045, 0.004);
     }
 
     // 3. Lyrical music-box / celesta melody
@@ -293,9 +299,13 @@ export class SoundSynth {
       // Warm bell overtone shimmer
       this._bgmNote(freq * 2, atTime, dur * 0.45, 'sine', preset.shimmer, 0.01);
 
-      // On odd repeat cycles or during Fever, add gentle upper-octave sparkle on Bridge/Chorus downbeats
-      if ((this._bgmCycle % 2 === 1 || this._isFever) && beatInBar === 0 && barIdx >= 16) {
+      // Cycle 1 or Fever: delicate upper-octave music-box sparkle on Bridge/Chorus downbeats
+      if ((cycleMode === 1 || this._isFever) && beatInBar === 0 && barIdx >= 16) {
         this._bgmNote(m2f(midiNote + tr + 12), atTime + 0.03, dur * 0.65, 'sine', 0.0085, 0.015);
+      }
+      // Cycle 2: soft warm lower-sixth harmony on long Chorus notes for lush 3.4-min evolution!
+      if (cycleMode === 2 && sustainSteps >= 2 && barIdx >= 24) {
+        this._bgmNote(m2f(midiNote + tr - 4), atTime + 0.018, dur * 0.85, 'sine', 0.011, 0.02);
       }
     }
   }
@@ -486,10 +496,21 @@ export class SoundSynth {
     });
   }
 
-  playOrderDelivered() {
-    this._tone(587.33, 0.14, 'triangle', 0.13, 0);
-    this._tone(783.99, 0.14, 'triangle', 0.13, 0.07);
-    this._tone(1046.50, 0.28, 'sine', 0.14, 0.14);
+  /**
+   * @param {number} [serviceStreak] 1..5 gently lifts chime pitch on hot order streaks
+   */
+  playOrderDelivered(serviceStreak = 1) {
+    const lift = 1 + Math.min(4, Math.max(0, serviceStreak - 1)) * 0.06;
+    this._tone(587.33 * lift, 0.14, 'triangle', 0.13, 0);
+    this._tone(783.99 * lift, 0.14, 'triangle', 0.13, 0.07);
+    this._tone(1046.50 * lift, 0.28, 'sine', 0.14, 0.14);
+  }
+
+  playDecorUnlock() {
+    const notes = [523.25, 659.25, 783.99, 987.77, 1318.51];
+    notes.forEach((n, i) => {
+      this._tone(n, 0.28, 'sine', 0.11, i * 0.055);
+    });
   }
 
   playUpgrade() {

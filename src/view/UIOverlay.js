@@ -713,8 +713,8 @@ export class UIOverlay {
       if (isCrit) this.sound.playCritBake();
       else this.sound.playSpawn();
     });
-    this.engine.on('orderDelivered', () => {
-      this.sound.playOrderDelivered();
+    this.engine.on('orderDelivered', ({ serviceStreak }) => {
+      this.sound.playOrderDelivered(serviceStreak || 1);
       this.saveManager.saveNow();
       this.updateHUD();
     });
@@ -800,6 +800,15 @@ export class UIOverlay {
     if (!this.btnBoost.disabled) {
       this.btnBoost.click();
     }
+  }
+
+  /**
+   * Keyboard shortcut helper (W): open Lucky Paw Pastry Wheel modal.
+   */
+  triggerQuickWheel() {
+    this.elWheelResult.textContent = '';
+    this._renderWheelModal();
+    this.openModal(this.modalWheel);
   }
 
   /**
@@ -1208,7 +1217,7 @@ export class UIOverlay {
     }
 
     // Cozy Bakery Décor Collectibles Shop
-    this.elDecorTitle.textContent = `🛋️ ${t(loc, 'decorTitle')}`;
+    this.elDecorTitle.textContent = `🏡 ${t(loc, 'decorTitle')}`;
     this.elDecorHint.textContent = t(loc, 'decorHint');
     this.elDecorGrid.innerHTML = '';
     const ownedDecor = new Set(this.engine.state.decor || []);
@@ -1235,7 +1244,7 @@ export class UIOverlay {
         btn.addEventListener('click', () => {
           this.sound.unlock();
           if (this.engine.buyDecor(d.id).success) {
-            this.sound.playDiscovery();
+            this.sound.playDecorUnlock();
             this.saveManager.saveNow();
             this._renderTalentsTab();
             this.updateHUD();
@@ -1262,6 +1271,8 @@ export class UIOverlay {
       { label: t(loc, 'stats.giftsOpened'),     val: st.giftsOpened.toLocaleString() },
       { label: t(loc, 'stats.critBakes'),       val: st.critBakesCount.toLocaleString() },
       { label: t(loc, 'stats.balloonsPopped'),  val: st.balloonsPopped.toLocaleString() },
+      { label: t(loc, 'stats.wheelSpins'),      val: st.wheelSpinsCompleted.toLocaleString() },
+      { label: t(loc, 'stats.decorOwned'),      val: `${(st.decor || []).length}/${BAKERY_DECOR.length}` },
       { label: t(loc, 'stats.eventsTriggered'), val: st.eventsTriggered.toLocaleString() },
       { label: t(loc, 'stats.fastestBranch'),   val: st.fastestBranchSec ? formatDuration(st.fastestBranchSec, loc) : t(loc, 'stats.notYet') },
     ];
@@ -1356,7 +1367,7 @@ export class UIOverlay {
     this.btnData.textContent = `⚙ ${t(loc, 'dataTitle')}`;
 
     this.dataTitle.textContent = `⚙ ${t(loc, 'dataTitle')}`;
-    this.elAudioMixerTitle.textContent = `🎚️ ${t(loc, 'audioMixerTitle')}`;
+    this.elAudioMixerTitle.textContent = `🔊 ${t(loc, 'audioMixerTitle')}`;
     this.elSfxVolLabel.textContent = t(loc, 'sfxVolLabel');
     this.elBgmVolLabel.textContent = t(loc, 'bgmVolLabel');
     this.elRate.title = t(loc, 'rateTooltip');

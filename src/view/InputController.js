@@ -16,7 +16,7 @@ export class InputController {
    * @param {import('../core/GameEngine.js').GameEngine} engine
    * @param {import('./CanvasRenderer.js').CanvasRenderer} renderer
    * @param {import('./SoundSynth.js').SoundSynth} sound
-   * @param {{ onAudioToggle?: () => void, onEscapeModal?: () => void, onQuickQuest?: () => void, onQuickBoost?: () => void }} [hooks]
+   * @param {{ onAudioToggle?: () => void, onEscapeModal?: () => void, onQuickQuest?: () => void, onQuickBoost?: () => void, onQuickWheel?: () => void }} [hooks]
    */
   constructor(canvas, engine, renderer, sound, hooks = {}) {
     this.canvas = canvas;
@@ -356,6 +356,10 @@ export class InputController {
       this.sound.unlock();
       this.renderer.markUserActive();
       this.hooks.onQuickBoost?.();
+    } else if (e.code === 'KeyW') {
+      this.sound.unlock();
+      this.renderer.markUserActive();
+      this.hooks.onQuickWheel?.();
     } else if (e.code === 'KeyM') {
       const next = !this.engine.state.muted;
       this.engine.setMuted(next);

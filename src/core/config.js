@@ -318,7 +318,7 @@ export const TALENT_KEYS = /** @type {const} */ ([
  * @type {{ id: string, icon: string, cost: number, perkKey: 'globalProfit' | 'feverDuration' | 'balloonBonus' | 'orderTips' | 'mergeBonus', perkVal: number, en: string, zh: string, perkEn: string, perkZh: string }[]}
  */
 export const BAKERY_DECOR = [
-  { id: 'plant',        icon: '🪴', cost: 800,    perkKey: 'globalProfit',  perkVal: 0.05, en: 'Cat-Ear Plant',      zh: '猫耳小盆栽',   perkEn: '+5% All Income',         perkZh: '全店收益 +5%' },
+  { id: 'plant',        icon: '🌿', cost: 800,    perkKey: 'globalProfit',  perkVal: 0.05, en: 'Cat-Ear Plant',      zh: '猫耳小盆栽',   perkEn: '+5% All Income',         perkZh: '全店收益 +5%' },
   { id: 'fairy_lights', icon: '✨', cost: 3500,   perkKey: 'feverDuration', perkVal: 0.20, en: 'Warm Fairy Lights',  zh: '暖光星星灯串', perkEn: '+20% Fever Time',        perkZh: '狂热时长 +20%' },
   { id: 'wind_chime',   icon: '🎐', cost: 12000,  perkKey: 'balloonBonus',  perkVal: 0.25, en: 'Lucky Wind Chime',   zh: '招财玻璃风铃', perkEn: '+25% Balloon Bonus',     perkZh: '招财气球收益 +25%' },
   { id: 'espresso',     icon: '☕', cost: 45000,  perkKey: 'orderTips',     perkVal: 0.10, en: 'Paw Espresso Bar',   zh: '猫爪意式咖啡机', perkEn: '+10% Order Tips',      perkZh: '顾客订单小费 +10%' },

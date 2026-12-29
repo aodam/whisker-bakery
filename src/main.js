@@ -45,6 +45,9 @@ async function bootstrap() {
     onQuickBoost: () => {
       ui.triggerQuickBoost();
     },
+    onQuickWheel: () => {
+      ui.triggerQuickWheel();
+    },
   });
 
   // Sync portal-level mute settings (e.g. CrazyGames mute button)

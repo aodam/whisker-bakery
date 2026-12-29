@@ -4,7 +4,7 @@
  * Produces a cozy 900x520 PNG postcard summarizing the player's bakery progress.
  */
 
-import { ACHIEVEMENTS, DESSERTS, getDessert } from '../core/config.js';
+import { ACHIEVEMENTS, BAKERY_DECOR, DESSERTS, getDessert } from '../core/config.js';
 import { formatCoins, t } from '../core/i18n.js';
 import { drawCatCustomer, drawDessert, drawStar, roundRectPath } from './ProceduralArt.js';
 
@@ -45,6 +45,22 @@ export function generateBakeryCardPng(engine) {
     ctx.rect(sx, 0, stripeW, awningH - 12);
     ctx.arc(sx + stripeW / 2, awningH - 12, stripeW / 2, 0, Math.PI);
     ctx.fill();
+  }
+
+  // Twinkling fairy lights across postcard awning if player owns Fairy Lights decor!
+  if ((st.decor || []).includes('fairy_lights')) {
+    for (let i = 1; i < 16; i++) {
+      const lx = (i / 16) * W;
+      const ly = awningH + (i % 2 === 1 ? 6 : 0);
+      ctx.fillStyle = 'rgba(255, 224, 102, 0.45)';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFF3B0';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Outer cozy frame
@@ -101,14 +117,24 @@ export function generateBakeryCardPng(engine) {
   const bestLabel = loc === 'zh'
     ? `招牌甜品：Lv.${bestDessert.tier} ${bestDessert.zh}`
     : `Signature: Lv.${bestDessert.tier} ${bestDessert.en}`;
-  ctx.fillText(bestLabel, 206, 434, 278);
+  ctx.fillText(bestLabel, 206, 424, 278);
+
+  // Owned Cozy Décor collectible icon ribbon along bottom of showcase pedestal
+  const ownedDecorIcons = BAKERY_DECOR
+    .filter((d) => (st.decor || []).includes(d.id))
+    .map((d) => d.icon)
+    .join(' ');
+  if (ownedDecorIcons) {
+    ctx.font = '18px system-ui, sans-serif';
+    ctx.fillText(ownedDecorIcons, 206, 449);
+  }
 
   // Right 2x3 Stats Grid
   const stats = [
     { label: t(loc, 'stats.totalEarned'), value: `${formatCoins(st.totalEarned, 'floor')} G` },
     { label: t(loc, 'discovered'),        value: `${st.discoveredHighestTier} / ${DESSERTS.length}` },
     { label: t(loc, 'stats.totalOrders'), value: st.totalOrdersCompleted.toLocaleString() },
-    { label: t(loc, 'stats.totalMerges'), value: st.totalMergesCompleted.toLocaleString() },
+    { label: t(loc, 'stats.decorOwned'),  value: `${(st.decor || []).length} / ${BAKERY_DECOR.length}` },
     { label: t(loc, 'stats.bestCombo'),   value: st.bestCombo > 0 ? `×${st.bestCombo}` : '—' },
     { label: t(loc, 'tabBadges'),         value: `${st.achievements.length} / ${ACHIEVEMENTS.length}` },
   ];
