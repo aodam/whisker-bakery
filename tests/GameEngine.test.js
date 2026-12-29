@@ -340,10 +340,34 @@ export function runAllTests() {
     results._simMinutesToLv9 = +(reachedLv9Sec / 60).toFixed(1);
   });
 
-  test('Number & duration formatting helpers', () => {
-    assert(formatCoins(999) === '999', '999 formatted');
-    assert(formatCoins(1250) === '1.25K', '1.25K formatted');
-    assert(formatCoins(3_400_000) === '3.4M', '3.4M formatted');
+  test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
+    assert(formatCoins(999, 'floor') === '999', '999 formatted');
+    assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');
+    assert(formatCoins(3_400_000, 'floor') === '3.4M', '3.4M formatted');
+    assert(formatCoins(964_600, 'floor') === '964.6K', '964,600 must floor to 964.6K (never round up to 965K)');
+    assert(formatCoins(964_999, 'floor') === '964.9K', '964,999 floors to 964.9K');
+    assert(formatCoins(965_000, 'ceil') === '965K', '965,000 ceils to 965K');
+    assert(formatCoins(965_001, 'ceil') === '965.1K', '965,001 ceils to 965.1K');
+    assert(formatCoins(999_999, 'floor') === '999.9K', '999,999 floors to 999.9K');
+    assert(formatCoins(999_999, 'ceil') === '1M', '999,999 ceils cleanly to 1M (not 1000K)');
+
+    // Affordability invariant: for every coins < cost pair around K/100K/M boundaries,
+    // displayed floored coins must NEVER look equal to displayed ceiled cost!
+    const pairs = [
+      [999, 1000],
+      [964_600, 965_400],
+      [964_999, 965_000],
+      [965_001, 965_002],
+      [999_950, 1_000_000],
+      [1_582_030, 1_582_031],
+    ];
+    for (const [coins, cost] of pairs) {
+      assert(
+        formatCoins(coins, 'floor') !== formatCoins(cost, 'ceil'),
+        `misleading display for coins=${coins} vs cost=${cost}: both showed ${formatCoins(coins, 'floor')}`
+      );
+    }
+
     assert(formatDuration(3720, 'en') === '1h 2m', 'EN duration formatted');
     assert(formatDuration(3720, 'zh') === '1小时2分钟', 'ZH duration formatted');
   });

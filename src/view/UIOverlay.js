@@ -64,6 +64,8 @@ export class UIOverlay {
     this.elQuestText = byId('quest-text');
     this.elQuestProgress = byId('quest-progress');
     this.btnQuestClaim = /** @type {HTMLButtonElement} */ (byId('btn-quest-claim'));
+    this.elQuestClaimLabel = byId('quest-claim-label');
+    this.elQuestClaimCost = byId('quest-claim-cost');
 
     // Header actions
     this.btnBoost = /** @type {HTMLButtonElement} */ (byId('btn-boost'));
@@ -131,7 +133,7 @@ export class UIOverlay {
     this.btnResetCancel = /** @type {HTMLButtonElement} */ (byId('btn-reset-cancel'));
     this.btnResetConfirm = /** @type {HTMLButtonElement} */ (byId('btn-reset-confirm'));
 
-    /** @type {Record<string, { card: HTMLElement, name: HTMLElement, desc: HTMLElement, level: HTMLElement, effect: HTMLElement, btn: HTMLButtonElement }>} */
+    /** @type {Record<string, { card: HTMLElement, name: HTMLElement, desc: HTMLElement, level: HTMLElement, effect: HTMLElement, btn: HTMLButtonElement, btnBadge: HTMLElement, btnCostText: HTMLElement }>} */
     this.upgradeEls = {};
     this._toastTimer = 0;
   }
@@ -152,15 +154,23 @@ export class UIOverlay {
           <div class="upgrade-desc"></div>
           <div class="upgrade-effect"></div>
         </div>
-        <button class="upgrade-buy-btn" type="button"></button>
+        <button class="upgrade-buy-btn" type="button">
+          <span class="coin-badge sm" aria-hidden="true">G</span>
+          <span class="upgrade-cost-text"></span>
+        </button>
       `;
       const btn = /** @type {HTMLButtonElement} */ (card.querySelector('.upgrade-buy-btn'));
+      const btnBadge = /** @type {HTMLElement} */ (btn.querySelector('.coin-badge'));
+      const btnCostText = /** @type {HTMLElement} */ (btn.querySelector('.upgrade-cost-text'));
       btn.addEventListener('click', () => {
         this.sound.unlock();
         const res = this.engine.buyUpgrade(key);
         if (res.success) {
           this.sound.playUpgrade();
           this.saveManager.saveNow();
+          card.classList.remove('just-bought');
+          void card.offsetWidth;
+          card.classList.add('just-bought');
           this.updateHUD();
         } else {
           this.sound.playError();
@@ -174,6 +184,8 @@ export class UIOverlay {
         level: /** @type {HTMLElement} */ (card.querySelector('.upgrade-level')),
         effect: /** @type {HTMLElement} */ (card.querySelector('.upgrade-effect')),
         btn,
+        btnBadge,
+        btnCostText,
       };
       this.elUpgradesList.appendChild(card);
     }
@@ -387,6 +399,7 @@ export class UIOverlay {
     this.engine.on('merge', ({ tier, combo }) => {
       this.sound.playMerge(tier, combo);
       this.saveManager.markDirty();
+      this.updateHUD();
     });
     this.engine.on('spawn', () => {
       this.sound.playSpawn();
@@ -394,10 +407,20 @@ export class UIOverlay {
     this.engine.on('orderDelivered', () => {
       this.sound.playOrderDelivered();
       this.saveManager.saveNow();
+      this.updateHUD();
+    });
+    this.engine.on('itemSold', () => {
+      this.saveManager.markDirty();
+      this.updateHUD();
+    });
+    this.engine.on('giftOpened', () => {
+      this.saveManager.markDirty();
+      this.updateHUD();
     });
     this.engine.on('feverStart', () => {
       this.sound.playFever();
       this.adapter.happyTime();
+      this.updateHUD();
     });
   }
 
@@ -523,18 +546,32 @@ export class UIOverlay {
     if (mobDataLabel) mobDataLabel.textContent = t(loc, 'mobileMore');
   }
 
+  /**
+   * Only write textContent when changed so buttons never lose pointer/click targets mid-click.
+   * @param {HTMLElement} el
+   * @param {string} next
+   */
+  _setText(el, next) {
+    if (el.textContent !== next) {
+      el.textContent = next;
+    }
+  }
+
   updateHUD() {
     const st = this.engine.state;
     const loc = st.locale;
     const theme = this.engine.getActiveTheme();
 
-    this.elBranchBadge.textContent = `${t(loc, 'branchLabel', { n: st.branchCount })} · ${loc === 'zh' ? theme.zh : theme.en} · ★${st.prestigeStars}`;
-    this.elCoins.textContent = formatCoins(st.coins);
-    this.elRate.textContent = `+${formatCoins(this.engine.getLiveIncomePerSec())}${t(loc, 'perSec')}`;
-    this.elOrdersStat.textContent = `${t(loc, 'ordersDone')}: ${st.totalOrdersCompleted}`;
-    this.elDiscoveredStat.textContent = `${t(loc, 'discovered')}: ${st.discoveredHighestTier}/${DESSERTS.length}`;
-    this.btnMute.textContent = st.muted ? '🔇' : '🔊';
-    this.btnBgm.textContent = st.bgmMuted ? '♪✕' : '🎵';
+    this._setText(
+      this.elBranchBadge,
+      `${t(loc, 'branchLabel', { n: st.branchCount })} · ${loc === 'zh' ? theme.zh : theme.en} · ★${st.prestigeStars}`
+    );
+    this._setText(this.elCoins, formatCoins(st.coins, 'floor'));
+    this._setText(this.elRate, `+${formatCoins(this.engine.getLiveIncomePerSec(), 'floor')}${t(loc, 'perSec')}`);
+    this._setText(this.elOrdersStat, `${t(loc, 'ordersDone')}: ${st.totalOrdersCompleted}`);
+    this._setText(this.elDiscoveredStat, `${t(loc, 'discovered')}: ${st.discoveredHighestTier}/${DESSERTS.length}`);
+    this._setText(this.btnMute, st.muted ? '🔇' : '🔊');
+    this._setText(this.btnBgm, st.bgmMuted ? '♪✕' : '🎵');
     this.btnBgm.classList.toggle('muted-pill', st.bgmMuted);
 
     // Fever bar
@@ -542,52 +579,55 @@ export class UIOverlay {
       const pct = Math.min(100, (st.feverRemainingSec / 20) * 100);
       this.elFeverFill.style.width = `${pct}%`;
       this.elFeverFill.classList.add('active');
-      this.elFeverLabel.textContent = `🔥 ${t(loc, 'feverActive')} (${Math.ceil(st.feverRemainingSec)}s)`;
+      this._setText(this.elFeverLabel, `🔥 ${t(loc, 'feverActive')} (${Math.ceil(st.feverRemainingSec)}s)`);
     } else {
       const pct = Math.min(100, (st.feverProgress / FEVER_THRESHOLD) * 100);
       this.elFeverFill.style.width = `${pct}%`;
       this.elFeverFill.classList.remove('active');
-      this.elFeverLabel.textContent = `${t(loc, 'fever')} ${Math.floor(pct)}%`;
+      this._setText(this.elFeverLabel, `${t(loc, 'fever')} ${Math.floor(pct)}%`);
     }
 
     // 2x Boost button
     if (st.boostRemainingSec > 0) {
       this.btnBoost.disabled = true;
       this.btnBoost.className = 'pill-btn boost-btn active';
-      this.btnBoost.textContent = `⚡ ${t(loc, 'boostActive')} ${Math.ceil(st.boostRemainingSec)}s`;
+      this._setText(this.btnBoost, `⚡ ${t(loc, 'boostActive')} ${Math.ceil(st.boostRemainingSec)}s`);
     } else if (st.boostCooldownSec > 0) {
       this.btnBoost.disabled = true;
       this.btnBoost.className = 'pill-btn boost-btn cooldown';
-      this.btnBoost.textContent = `⏳ ${t(loc, 'boostCooldown')} ${Math.ceil(st.boostCooldownSec)}s`;
+      this._setText(this.btnBoost, `⏳ ${t(loc, 'boostCooldown')} ${Math.ceil(st.boostCooldownSec)}s`);
     } else {
       this.btnBoost.disabled = false;
       this.btnBoost.className = 'pill-btn boost-btn ready';
-      this.btnBoost.textContent = `⚡ ${t(loc, 'boostReady')}`;
+      this._setText(this.btnBoost, `⚡ ${t(loc, 'boostReady')}`);
     }
 
-    // Single-line Quest bar
+    // Single-line Quest bar (never replace innerHTML so clicks never drop!)
     const q = this.engine.getCurrentQuest();
-    this.elQuestText.textContent = `🎯 ${loc === 'zh' ? q.zh : q.en}`;
-    this.elQuestProgress.textContent = `${q.progress}/${q.target}`;
+    this._setText(this.elQuestText, `🎯 ${loc === 'zh' ? q.zh : q.en}`);
+    this._setText(this.elQuestProgress, `${q.progress}/${q.target}`);
     this.elQuestBar.classList.toggle('ready', q.completed);
     this.btnQuestClaim.disabled = !q.completed;
-    this.btnQuestClaim.innerHTML = q.completed
-      ? `${t(loc, 'claim')} <span class="coin-badge sm" aria-hidden="true">G</span>${formatCoins(q.reward)}`
-      : `<span class="coin-badge sm" aria-hidden="true">G</span>${formatCoins(q.reward)}`;
+    this._setText(this.elQuestClaimLabel, q.completed ? t(loc, 'claim') : '');
+    this.elQuestClaimLabel.classList.toggle('hidden', !q.completed);
+    this._setText(this.elQuestClaimCost, formatCoins(q.reward, 'floor'));
 
     // Prestige / New Branch button
     const prestige = this.engine.getPrestigePreview();
     this.btnPrestige.disabled = !prestige.canPrestige;
     this.btnPrestige.classList.toggle('ready', prestige.canPrestige);
-    this.btnPrestige.textContent = prestige.canPrestige
-      ? `🌟 ${t(loc, 'branchBtn')} (+${prestige.starsToGain} ★)`
-      : `🔒 ${t(loc, 'branchLocked', { n: prestige.nextBranchNumber })}`;
+    this._setText(
+      this.btnPrestige,
+      prestige.canPrestige
+        ? `🌟 ${t(loc, 'branchBtn')} (+${prestige.starsToGain} ★)`
+        : `🔒 ${t(loc, 'branchLocked', { n: prestige.nextBranchNumber })}`
+    );
     this.btnMobileBranch.classList.toggle('ready', prestige.canPrestige);
     this.btnMobileBranch.disabled = !prestige.canPrestige;
 
     // Mobile Upgrade affordable badge
     const affordableCount = this.engine.getAffordableUpgradeCount();
-    this.elMobileUpgradeBadge.textContent = String(affordableCount);
+    this._setText(this.elMobileUpgradeBadge, String(affordableCount));
     this.elMobileUpgradeBadge.classList.toggle('hidden', affordableCount === 0);
 
     // Upgrade cards
@@ -599,31 +639,45 @@ export class UIOverlay {
       const canAfford = !isMax && st.coins >= cost;
       const els = this.upgradeEls[key];
 
-      els.name.textContent = t(loc, `upgrades.${key}.name`);
-      els.desc.textContent = t(loc, `upgrades.${key}.desc`);
-      els.level.textContent = `Lv.${level}/${def.maxLevel}`;
+      this._setText(els.name, t(loc, `upgrades.${key}.name`));
+      this._setText(els.desc, t(loc, `upgrades.${key}.desc`));
+      this._setText(els.level, `Lv.${level}/${def.maxLevel}`);
 
       if (key === 'ovenSpeed') {
-        els.effect.textContent = t(loc, 'upgrades.ovenSpeed.effect', { v: getOvenIntervalSec(level) });
+        this._setText(els.effect, t(loc, 'upgrades.ovenSpeed.effect', { v: getOvenIntervalSec(level) }));
       } else if (key === 'baseTier') {
-        els.effect.textContent = t(loc, 'upgrades.baseTier.effect', { v: getSpawnTier(level) });
+        this._setText(els.effect, t(loc, 'upgrades.baseTier.effect', { v: getSpawnTier(level) }));
       } else if (key === 'autoMerge') {
-        els.effect.textContent = level === 0
-          ? t(loc, 'upgrades.autoMerge.effectOff')
-          : t(loc, 'upgrades.autoMerge.effect', { v: getAutoMergeIntervalSec(level) });
+        this._setText(
+          els.effect,
+          level === 0
+            ? t(loc, 'upgrades.autoMerge.effectOff')
+            : t(loc, 'upgrades.autoMerge.effect', { v: getAutoMergeIntervalSec(level) })
+        );
       } else if (key === 'profitMult') {
-        els.effect.textContent = t(loc, 'upgrades.profitMult.effect', { v: getProfitMultiplier(level).toFixed(2) });
+        this._setText(els.effect, t(loc, 'upgrades.profitMult.effect', { v: getProfitMultiplier(level).toFixed(2) }));
       } else if (key === 'expandBoard') {
-        els.effect.textContent = t(loc, 'upgrades.expandBoard.effect', { v: this.engine.getBoardSize() });
+        this._setText(els.effect, t(loc, 'upgrades.expandBoard.effect', { v: this.engine.getBoardSize() }));
       }
 
       if (isMax) {
         els.btn.disabled = true;
-        els.btn.textContent = t(loc, 'maxLevel');
+        els.btnBadge.classList.add('hidden');
+        this._setText(els.btnCostText, t(loc, 'maxLevel'));
+        els.btn.title = '';
         els.card.classList.remove('affordable');
       } else {
         els.btn.disabled = !canAfford;
-        els.btn.innerHTML = `<span class="coin-badge sm" aria-hidden="true">G</span><span>${formatCoins(cost)}</span>`;
+        els.btnBadge.classList.remove('hidden');
+        this._setText(els.btnCostText, formatCoins(cost, 'ceil'));
+        if (!canAfford) {
+          const shortBy = Math.ceil(cost - st.coins);
+          els.btn.title = loc === 'zh'
+            ? `需要 ${cost.toLocaleString()} G（还差 ${shortBy.toLocaleString()} G）`
+            : `Cost: ${cost.toLocaleString()} G (Need ${shortBy.toLocaleString()} more)`;
+        } else {
+          els.btn.title = '';
+        }
         els.card.classList.toggle('affordable', canAfford);
       }
     }

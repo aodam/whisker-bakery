@@ -225,16 +225,23 @@ export function t(locale, key, params) {
 }
 
 /**
- * Format large currency numbers cleanly (e.g. 950, 1.25K, 3.4M, 8.9B).
+ * Format large currency numbers cleanly (e.g. 950, 1.25K, 964.9K, 3.4M).
+ * - rounding = 'floor' (default): safe for player balance (never over-reports coins).
+ * - rounding = 'ceil': safe for prices/costs (never under-reports required coins).
+ * Mathematical guarantee: whenever coins < cost, formatCoins(coins, 'floor') < formatCoins(cost, 'ceil').
  * @param {number} value
+ * @param {'floor' | 'ceil'} [rounding]
  */
-export function formatCoins(value) {
+export function formatCoins(value, rounding = 'floor') {
   if (!Number.isFinite(value) || value < 0) return '0';
   if (value < 1000) {
+    if (rounding === 'ceil') {
+      return String(Math.ceil(value - 1e-9));
+    }
     if (value < 10 && value !== Math.floor(value)) {
       return value.toFixed(1).replace(/\.0$/, '');
     }
-    return String(Math.floor(value));
+    return String(Math.floor(value + 1e-9));
   }
   const units = ['K', 'M', 'B', 'T', 'Qa', 'Qi'];
   let v = value;
@@ -243,8 +250,23 @@ export function formatCoins(value) {
     v /= 1000;
     unitIdx++;
   }
-  const decimals = v >= 100 ? 0 : v >= 10 ? 1 : 2;
-  return `${v.toFixed(decimals).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')}${units[unitIdx]}`;
+  let decimals = v >= 100 ? 1 : 2;
+  let factor = Math.pow(10, decimals);
+  let rounded = rounding === 'ceil'
+    ? Math.ceil(v * factor - 1e-9) / factor
+    : Math.floor(v * factor + 1e-9) / factor;
+
+  if (rounded >= 1000 && unitIdx < units.length - 1) {
+    rounded /= 1000;
+    unitIdx++;
+    decimals = rounded >= 100 ? 1 : 2;
+    factor = Math.pow(10, decimals);
+    rounded = rounding === 'ceil'
+      ? Math.ceil(rounded * factor - 1e-9) / factor
+      : Math.floor(rounded * factor + 1e-9) / factor;
+  }
+
+  return `${rounded.toFixed(decimals).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')}${units[unitIdx]}`;
 }
 
 /**

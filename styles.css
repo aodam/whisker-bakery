@@ -397,9 +397,26 @@ html, body {
   transition: border-color 0.15s ease;
 }
 
+.pill-btn > *,
+.quest-claim-btn > *,
+.upgrade-buy-btn > *,
+.dock-btn > * {
+  pointer-events: none;
+}
+
 .upgrade-card.affordable {
   border-color: var(--matcha);
   background: #f9fffb;
+}
+
+.upgrade-card.just-bought {
+  animation: cardBoughtPop 0.24s ease-out;
+}
+
+@keyframes cardBoughtPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.03); background: #e8fbef; }
+  100% { transform: scale(1); }
 }
 
 .upgrade-icon {
