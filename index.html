@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Whisker Bakery — Merge &amp; Idle</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header HUD -->
+    <header class="hud-header">
+      <div class="brand-block">
+        <div id="ui-title" class="brand-title">🐱 Whisker Bakery</div>
+        <div id="ui-subtitle" class="brand-subtitle">Merge &amp; Idle</div>
+      </div>
+
+      <div class="currency-block">
+        <div class="coin-pill">
+          <span class="coin-badge" aria-hidden="true">G</span>
+          <span id="ui-coins" class="coin-value">15</span>
+          <span id="ui-rate" class="coin-rate">+2/s</span>
+        </div>
+        <div class="fever-bar-wrap">
+          <div id="ui-fever-fill" class="fever-bar-fill"></div>
+          <span id="ui-fever-label" class="fever-bar-label">FEVER 0%</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-boost" class="pill-btn boost-btn ready" type="button">⚡ 2× Boost</button>
+        <button id="btn-recipes" class="pill-btn" type="button">📖 Recipes</button>
+        <button id="btn-lang" class="pill-btn compact" type="button">中文</button>
+        <button id="btn-mute" class="pill-btn compact" type="button" aria-label="Toggle Sound">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main Play Area (Two-column on desktop, stacked on mobile) -->
+    <main class="main-layout">
+      <section id="stage-wrap" class="stage-wrap">
+        <canvas id="game-canvas"></canvas>
+      </section>
+
+      <aside class="side-panel">
+        <div class="panel-header">
+          <h2 id="ui-shop-title">🏪 Bakery Upgrades</h2>
+          <div class="panel-stats">
+            <span id="ui-orders-stat">Orders: 0</span>
+            <span id="ui-discovered-stat">Discovered: 1/12</span>
+          </div>
+        </div>
+
+        <div id="ui-upgrades-list" class="upgrades-list"></div>
+
+        <div class="panel-footer">
+          <button id="btn-reset" class="text-btn" type="button">↺ Reset</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Discovery Celebratory Toast -->
+  <div id="toast-discovery" class="discovery-toast hidden" role="status" aria-live="polite">
+    <canvas id="toast-discovery-canvas" width="72" height="72"></canvas>
+    <div class="discovery-text">
+      <div id="toast-discovery-title" class="discovery-title">✨ New Dessert Unlocked!</div>
+      <div id="toast-discovery-name" class="discovery-name">Lv.2 Choco Cookie</div>
+    </div>
+  </div>
+
+  <!-- Recipe Book Modal -->
+  <div id="modal-recipes" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="modal-recipes-title">📖 Recipes</h3>
+        <button id="btn-recipes-close" class="pill-btn compact" type="button">Close</button>
+      </div>
+      <div id="recipes-grid" class="recipes-grid"></div>
+    </div>
+  </div>
+
+  <!-- Offline Earnings Modal -->
+  <div id="modal-offline" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-center">
+      <div class="modal-emoji">🐱✨</div>
+      <h3 id="offline-title">Welcome Back, Chef!</h3>
+      <p id="offline-desc" class="modal-desc"></p>
+      <div id="offline-amount" class="offline-amount">+0 🪙</div>
+      <div class="modal-btn-row">
+        <button id="btn-offline-collect" class="action-btn secondary" type="button">Collect</button>
+        <button id="btn-offline-double" class="action-btn primary" type="button">2× Collect</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Confirm Modal -->
+  <div id="modal-reset" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-center">
+      <div class="modal-emoji">⚠️</div>
+      <h3 id="reset-title">Start a Fresh Bakery?</h3>
+      <p id="reset-desc" class="modal-desc"></p>
+      <div class="modal-btn-row">
+        <button id="btn-reset-cancel" class="action-btn secondary" type="button">Cancel</button>
+        <button id="btn-reset-confirm" class="action-btn danger" type="button">Yes, Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
