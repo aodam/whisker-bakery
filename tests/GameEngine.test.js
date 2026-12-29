@@ -687,6 +687,47 @@ export function runAllTests() {
     assert(engine.setActiveTheme(3) === false, 'still rejects locked Honey theme (#4)');
   });
 
+  test('Lucky Cat Balloon drifts across screen and grants joyful surprise rewards when popped', () => {
+    const engine = new GameEngine({ now: () => 10_000, rng: () => 0.2 });
+    const b = engine.spawnLuckyBalloon();
+    assert(b !== null && engine.balloon !== null, 'balloon spawned');
+    const coinsBefore = engine.state.coins;
+    const pop = engine.popLuckyBalloon('coins');
+    assert(pop.popped === true && pop.rewardType === 'coins' && engine.state.coins > coinsBefore, 'popped for coin shower');
+    assert(engine.state.balloonsPopped === 1 && engine.balloon === null, 'balloonsPopped tracked and balloon cleared');
+
+    // Fever surge balloon reward
+    engine.spawnLuckyBalloon();
+    const popFever = engine.popLuckyBalloon('fever');
+    assert(popFever.popped === true && engine.state.feverProgress >= 50, 'fever balloon surges Fever bar');
+  });
+
+  test('Daily Check-In streak & 3 rotating Daily Missions refresh cleanly across calendar days', () => {
+    let dayMs = new Date(2026, 11, 29, 10, 0, 0).getTime(); // 2026-12-29
+    const engine = new GameEngine({ now: () => dayMs });
+    const s1 = engine.getDailySummary(dayMs);
+    assert(s1.canCheckIn === true && s1.missions.length === 3, 'day 1 ready with 3 daily missions');
+
+    const c1 = engine.claimDailyCheckIn(dayMs);
+    assert(c1.claimed === true && c1.streak === 1, 'day 1 stamped (streak 1)');
+    assert(engine.claimDailyCheckIn(dayMs).claimed === false, 'cannot stamp twice same day');
+
+    // Complete & claim all 3 missions -> unlocks Full-Attendance Chest!
+    for (const m of engine.state.daily.missions) {
+      m.progress = m.target;
+      assert(engine.claimDailyMission(m.id).claimed === true, `claimed daily mission ${m.id}`);
+    }
+    const bonus = engine.claimDailyAllBonus();
+    assert(bonus.claimed === true && (bonus.reward || 0) > 0, 'full-attendance daily chest claimed');
+
+    // Advance 1 day (2026-12-30): streak continues to 2 and fresh 3 missions reset!
+    dayMs += 24 * 3600 * 1000;
+    const s2 = engine.getDailySummary(dayMs);
+    assert(s2.canCheckIn === true && s2.missions.every((m) => m.progress === 0 && !m.claimed), 'new day refreshed missions');
+    const c2 = engine.claimDailyCheckIn(dayMs);
+    assert(c2.claimed === true && c2.streak === 2, 'consecutive day incremented streak to 2');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

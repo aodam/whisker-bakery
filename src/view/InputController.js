@@ -137,6 +137,14 @@ export class InputController {
     this._downX = pt.x;
     this._downY = pt.y;
 
+    // 0. Floating Lucky Cat Balloon Visitor (checked first so it's effortless to pop!)
+    const balloonPos = this.renderer.getBalloonScreenPos();
+    if (balloonPos && Math.hypot(pt.x - balloonPos.x, pt.y - balloonPos.y) <= balloonPos.r * 1.45) {
+      const res = this.engine.popLuckyBalloon();
+      if (res.popped) this.sound.playBalloonPop();
+      return;
+    }
+
     // 1. Magic Oven tap
     if (this._inRect(pt, this.renderer.layout.ovenRect)) {
       const res = this.engine.tapOven();

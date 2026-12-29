@@ -33,6 +33,11 @@ import {
   EVENT_MIN_INTERVAL_SEC,
   EVENT_MAX_INTERVAL_SEC,
   EVENT_DURATION_SEC,
+  BALLOON_MIN_INTERVAL_SEC,
+  BALLOON_MAX_INTERVAL_SEC,
+  BALLOON_TRAVEL_SEC,
+  DAILY_CHECKIN_DAYS,
+  DAILY_MISSION_POOL,
   CAT_AFFINITY_THRESHOLDS,
   COZY_EVENTS,
   ACHIEVEMENTS,
@@ -71,6 +76,9 @@ import { detectDefaultLocale } from './i18n.js';
  * @typedef {{ ovenSpeed: number, baseTier: number, autoMerge: number, profitMult: number, expandBoard: number }} UpgradeLevels
  * @typedef {{ starterHelper: boolean, vipMagnet: boolean, richGifts: boolean, quickBoost: boolean, nightShift: boolean }} TalentState
  * @typedef {{ id: string, remainingSec: number, durationSec: number }} ActiveCozyEvent
+ * @typedef {{ id: string, progress: number, direction: 1 | -1, yRatio: number }} LuckyBalloon
+ * @typedef {{ id: string, metric: 'merges' | 'orders' | 'combo' | 'gifts' | 'balloons' | 'upgrades', target: number, secMult: number, progress: number, claimed: boolean }} DailyMissionState
+ * @typedef {{ dateKey: string, streak: number, lastCheckInDate: string, missions: DailyMissionState[], bonusClaimed: boolean }} DailyState
  * @typedef {{
  *   version: number,
  *   coins: number,
@@ -84,7 +92,9 @@ import { detectDefaultLocale } from './i18n.js';
  *   catAffinity: number[],
  *   achievements: string[],
  *   eventsTriggered: number,
+ *   balloonsPopped: number,
  *   activeEvent: ActiveCozyEvent | null,
+ *   daily: DailyState,
  *   autoMergePaused: boolean,
  *   orderRefreshCooldownSec: number,
  *   orders: CustomerOrder[],
@@ -134,6 +144,9 @@ export class GameEngine {
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
     this.eventSpawnTimer = 0;
+    this.balloonSpawnTimer = 0;
+    /** @type {LuckyBalloon | null} */
+    this.balloon = null;
     this.lastMergeAt = 0;
     this.comboCount = 0;
     this.incomeTickAccumulator = 0;
@@ -142,6 +155,7 @@ export class GameEngine {
     this.state = this.createFreshState(options.initialLocale || detectDefaultLocale());
     this.nextGiftDelay = this._rollGiftDelay();
     this.nextEventDelay = this._rollEventDelay();
+    this.nextBalloonDelay = this._rollBalloonDelay();
   }
 
   _rollGiftDelay() {
@@ -151,6 +165,101 @@ export class GameEngine {
 
   _rollEventDelay() {
     return EVENT_MIN_INTERVAL_SEC + this._rng() * (EVENT_MAX_INTERVAL_SEC - EVENT_MIN_INTERVAL_SEC);
+  }
+
+  _rollBalloonDelay() {
+    return BALLOON_MIN_INTERVAL_SEC + this._rng() * (BALLOON_MAX_INTERVAL_SEC - BALLOON_MIN_INTERVAL_SEC);
+  }
+
+  /**
+   * Local calendar date key ('YYYY-MM-DD') for Daily Missions & Check-In.
+   * @param {number} [nowMs]
+   */
+  getDateKey(nowMs = this._now()) {
+    const d = new Date(nowMs);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  /**
+   * Deterministically build 3 varied daily missions for a given calendar date.
+   * @param {string} dateKey
+   * @returns {DailyMissionState[]}
+   */
+  _generateDailyMissions(dateKey) {
+    let hash = 2166136261;
+    for (let i = 0; i < dateKey.length; i++) {
+      hash ^= dateKey.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    const pool = [...DAILY_MISSION_POOL];
+    /** @type {DailyMissionState[]} */
+    const picked = [];
+    // Always include one core active mission (merges or orders) first for guaranteed smooth play
+    const coreIdx = hash % 2;
+    const core = pool.splice(coreIdx, 1)[0];
+    picked.push({ id: core.id, metric: core.metric, target: core.target, secMult: core.secMult, progress: 0, claimed: false });
+    for (let k = 0; k < 2 && pool.length > 0; k++) {
+      hash = (hash * 1664525 + 1013904223) >>> 0;
+      const idx = hash % pool.length;
+      const m = pool.splice(idx, 1)[0];
+      picked.push({ id: m.id, metric: m.metric, target: m.target, secMult: m.secMult, progress: 0, claimed: false });
+    }
+    return picked;
+  }
+
+  /**
+   * Create fresh daily tracker state for `dateKey`.
+   * @param {string} dateKey
+   * @returns {DailyState}
+   */
+  _createDailyState(dateKey) {
+    return {
+      dateKey,
+      streak: 0,
+      lastCheckInDate: '',
+      missions: this._generateDailyMissions(dateKey),
+      bonusClaimed: false,
+    };
+  }
+
+  /**
+   * Refresh Daily Missions seamlessly when the calendar date rolls over.
+   * @param {number} [nowMs]
+   */
+  ensureDailyFresh(nowMs = this._now()) {
+    const today = this.getDateKey(nowMs);
+    if (!this.state.daily || this.state.daily.dateKey !== today) {
+      const prevStreak = this.state.daily?.streak || 0;
+      const prevCheckIn = this.state.daily?.lastCheckInDate || '';
+      this.state.daily = {
+        dateKey: today,
+        streak: prevStreak,
+        lastCheckInDate: prevCheckIn,
+        missions: this._generateDailyMissions(today),
+        bonusClaimed: false,
+      };
+      this.emit('dailyRefreshed', this.state.daily);
+    }
+  }
+
+  /**
+   * @param {'merges' | 'orders' | 'combo' | 'gifts' | 'balloons' | 'upgrades'} metric
+   * @param {number} value
+   * @param {boolean} [isPeak]
+   */
+  _recordDailyProgress(metric, value, isPeak = false) {
+    this.ensureDailyFresh();
+    for (const m of this.state.daily.missions) {
+      if (m.metric !== metric) continue;
+      if (isPeak) {
+        m.progress = Math.min(m.target, Math.max(m.progress, value));
+      } else {
+        m.progress = Math.min(m.target, m.progress + value);
+      }
+    }
   }
 
   /**
@@ -237,7 +346,9 @@ export class GameEngine {
       catAffinity: new Array(CAT_VARIANTS.length).fill(0),
       achievements: [],
       eventsTriggered: 0,
+      balloonsPopped: 0,
       activeEvent: null,
+      daily: this._createDailyState(this.getDateKey(now)),
       autoMergePaused: false,
       orderRefreshCooldownSec: 0,
       orders: [firstOrder],
@@ -282,8 +393,11 @@ export class GameEngine {
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
     this.eventSpawnTimer = 0;
+    this.balloonSpawnTimer = 0;
+    this.balloon = null;
     this.nextGiftDelay = this._rollGiftDelay();
     this.nextEventDelay = this._rollEventDelay();
+    this.nextBalloonDelay = this._rollBalloonDelay();
     this.comboCount = 0;
     this.emit('reset', this.state);
     this.emit('stateChanged', this.state);
@@ -625,6 +739,203 @@ export class GameEngine {
         this.triggerCozyEvent();
       }
     }
+
+    // 9. Floating Lucky Cat Balloon Visitor (Cookie-Clicker-style bonus sky surprise!)
+    if (this.balloon) {
+      this.balloon.progress += clampedDt / BALLOON_TRAVEL_SEC;
+      if (this.balloon.progress >= 1.08) {
+        this.balloon = null;
+      }
+    } else if (this.state.totalMergesCompleted >= 1) {
+      this.balloonSpawnTimer += clampedDt;
+      if (this.balloonSpawnTimer >= this.nextBalloonDelay) {
+        this.balloonSpawnTimer = 0;
+        this.nextBalloonDelay = this._rollBalloonDelay();
+        this.spawnLuckyBalloon();
+      }
+    }
+  }
+
+  /**
+   * Spawn a drifting Golden Lucky Cat Balloon across the bakery sky.
+   */
+  spawnLuckyBalloon() {
+    if (this.balloon) return this.balloon;
+    const direction = this._rng() < 0.5 ? 1 : -1;
+    const yRatio = 0.25 + this._rng() * 0.14;
+    this.balloon = {
+      id: this._nextId('balloon'),
+      progress: -0.06,
+      direction,
+      yRatio,
+    };
+    this.emit('balloonSpawned', { balloon: this.balloon });
+    return this.balloon;
+  }
+
+  /**
+   * Pop the floating Lucky Cat Balloon for a joyful random reward!
+   * @param {'coins' | 'fever' | 'event' | 'gift'} [forcedKind]
+   */
+  popLuckyBalloon(forcedKind) {
+    if (!this.balloon) return { popped: false };
+    const poppedBalloon = this.balloon;
+    this.balloon = null;
+    this.state.balloonsPopped += 1;
+    this._recordDailyProgress('balloons', 1);
+
+    const roll = this._rng();
+    const kind = forcedKind || (roll < 0.45 ? 'coins' : roll < 0.70 ? 'fever' : roll < 0.85 ? 'event' : 'gift');
+    const baseRate = Math.max(2, this.getBaseIncomePerSec());
+    const coinReward = Math.max(60, Math.round(baseRate * 42 * this.getTotalMultiplier()));
+
+    if (kind === 'gift' && this.getEmptyIndices().length > 0) {
+      const idx = this.spawnGiftBox();
+      this._checkAchievements();
+      this.emit('balloonPopped', { balloon: poppedBalloon, rewardType: 'gift', cellIdx: idx });
+      this.emit('stateChanged', this.state);
+      return { popped: true, rewardType: 'gift', cellIdx: idx };
+    }
+    if (kind === 'event' && !this.state.activeEvent) {
+      const ev = this.triggerCozyEvent();
+      this._checkAchievements();
+      this.emit('balloonPopped', { balloon: poppedBalloon, rewardType: 'event', event: ev });
+      this.emit('stateChanged', this.state);
+      return { popped: true, rewardType: 'event', event: ev };
+    }
+    if (kind === 'fever') {
+      const smallCoins = Math.max(35, Math.round(coinReward * 0.45));
+      this._addCoins(smallCoins);
+      if (this.state.feverRemainingSec > 0) {
+        this.state.feverRemainingSec = Math.min(30, this.state.feverRemainingSec + 8);
+      } else {
+        this._addFeverProgress(50);
+      }
+      this._checkAchievements();
+      this.emit('balloonPopped', { balloon: poppedBalloon, rewardType: 'fever', coins: smallCoins });
+      this.emit('stateChanged', this.state);
+      return { popped: true, rewardType: 'fever', coins: smallCoins };
+    }
+
+    this._addCoins(coinReward);
+    this._checkAchievements();
+    this.emit('balloonPopped', { balloon: poppedBalloon, rewardType: 'coins', coins: coinReward });
+    this.emit('stateChanged', this.state);
+    return { popped: true, rewardType: 'coins', coins: coinReward };
+  }
+
+  /**
+   * Daily Check-In + Daily Missions helpers (v1.9).
+   */
+  getDailySummary(nowMs = this._now()) {
+    this.ensureDailyFresh(nowMs);
+    const d = this.state.daily;
+    const today = this.getDateKey(nowMs);
+    const canCheckIn = d.lastCheckInDate !== today;
+    const nextDayNum = canCheckIn ? (d.streak % 7) + 1 : Math.max(1, ((d.streak - 1) % 7) + 1);
+    const baseRate = Math.max(2, this.getBaseIncomePerSec());
+    const mult = this.getTotalMultiplier();
+
+    const missions = d.missions.map((m) => {
+      const def = DAILY_MISSION_POOL.find((p) => p.id === m.id) || DAILY_MISSION_POOL[0];
+      const reward = Math.max(50, Math.round(baseRate * m.secMult * mult));
+      return {
+        ...m,
+        en: def.en,
+        zh: def.zh,
+        reward,
+        completed: m.progress >= m.target,
+      };
+    });
+    const allClaimed = missions.every((m) => m.claimed);
+    const canClaimBonus = allClaimed && !d.bonusClaimed;
+    const bonusReward = Math.max(250, Math.round(baseRate * 140 * mult));
+    const claimableCount =
+      (canCheckIn ? 1 : 0) +
+      missions.filter((m) => m.completed && !m.claimed).length +
+      (canClaimBonus ? 1 : 0);
+
+    return {
+      dateKey: today,
+      streak: d.streak,
+      canCheckIn,
+      nextDayNum,
+      days: DAILY_CHECKIN_DAYS.map((dayDef) => ({
+        ...dayDef,
+        coins: Math.max(45, Math.round(baseRate * dayDef.secMult * mult)),
+        claimed: !canCheckIn ? dayDef.day <= nextDayNum : dayDef.day < nextDayNum,
+        isCurrent: dayDef.day === nextDayNum,
+      })),
+      missions,
+      canClaimBonus,
+      bonusClaimed: d.bonusClaimed,
+      bonusReward,
+      claimableCount,
+    };
+  }
+
+  /**
+   * Claim today's cozy check-in stamp!
+   */
+  claimDailyCheckIn(nowMs = this._now()) {
+    const summary = this.getDailySummary(nowMs);
+    if (!summary.canCheckIn) return { claimed: false };
+
+    // Check if yesterday was checked in to continue streak; otherwise gently start a fresh 7-day cycle
+    const yesterday = this.getDateKey(nowMs - 24 * 3600 * 1000);
+    const isConsecutive = this.state.daily.lastCheckInDate === yesterday;
+    this.state.daily.streak = isConsecutive ? this.state.daily.streak + 1 : 1;
+    this.state.daily.lastCheckInDate = summary.dateKey;
+
+    const daySlot = ((this.state.daily.streak - 1) % 7);
+    const dayDef = DAILY_CHECKIN_DAYS[daySlot];
+    const coins = Math.max(45, Math.round(Math.max(2, this.getBaseIncomePerSec()) * dayDef.secMult * this.getTotalMultiplier()));
+    this._addCoins(coins);
+
+    if (dayDef.bonus === 'fever') {
+      this._addFeverProgress(FEVER_THRESHOLD);
+    } else if (dayDef.bonus === 'event' && !this.state.activeEvent) {
+      this.triggerCozyEvent();
+    } else if (dayDef.bonus === 'gift') {
+      this.spawnGiftBox();
+    }
+
+    this.emit('dailyCheckInClaimed', { day: dayDef.day, streak: this.state.daily.streak, coins, bonus: dayDef.bonus });
+    this.emit('stateChanged', this.state);
+    return { claimed: true, day: dayDef.day, streak: this.state.daily.streak, coins, bonus: dayDef.bonus };
+  }
+
+  /**
+   * Claim a completed Daily Mission reward.
+   * @param {string} missionId
+   */
+  claimDailyMission(missionId) {
+    const summary = this.getDailySummary();
+    const target = summary.missions.find((m) => m.id === missionId);
+    if (!target || !target.completed || target.claimed) return { claimed: false };
+    const raw = this.state.daily.missions.find((m) => m.id === missionId);
+    if (!raw) return { claimed: false };
+
+    raw.claimed = true;
+    this._addCoins(target.reward);
+    this.emit('dailyMissionClaimed', { missionId, reward: target.reward });
+    this.emit('stateChanged', this.state);
+    return { claimed: true, reward: target.reward };
+  }
+
+  /**
+   * Claim the Full-Attendance Daily Bonus after completing & claiming all 3 daily missions!
+   */
+  claimDailyAllBonus() {
+    const summary = this.getDailySummary();
+    if (!summary.canClaimBonus) return { claimed: false };
+
+    this.state.daily.bonusClaimed = true;
+    this._addCoins(summary.bonusReward);
+    this._addFeverProgress(FEVER_THRESHOLD);
+    this.emit('dailyBonusClaimed', { reward: summary.bonusReward });
+    this.emit('stateChanged', this.state);
+    return { claimed: true, reward: summary.bonusReward };
   }
 
   /**
@@ -772,6 +1083,7 @@ export class GameEngine {
     if (!cell || !cell.isGift) return { opened: false };
 
     this.state.giftsOpened += 1;
+    this._recordDailyProgress('gifts', 1);
     const spawnTier = getSpawnTier(this.state.upgrades.baseTier);
     const hasRichGifts = Boolean(this.state.talents.richGifts);
     const giveDessert = spawnTier < MAX_TIER && (hasRichGifts || this._rng() < 0.78);
@@ -877,6 +1189,10 @@ export class GameEngine {
       this.state.board[toIdx] = newItem;
       this.state.mergesCompleted += 1;
       this.state.totalMergesCompleted += 1;
+      this._recordDailyProgress('merges', 1);
+      if (!isAuto && effectiveCombo > 1) {
+        this._recordDailyProgress('combo', effectiveCombo, true);
+      }
 
       const dessert = getDessert(newTier);
       const comboMult = 1 + (effectiveCombo - 1) * COMBO_BONUS_PER_STEP;
@@ -1169,6 +1485,7 @@ export class GameEngine {
     this._addCoins(reward);
     this.state.ordersCompleted += 1;
     this.state.totalOrdersCompleted += 1;
+    this._recordDailyProgress('orders', 1);
     if (order.isVip) {
       this.state.vipOrdersCompleted += 1;
     }
@@ -1308,6 +1625,7 @@ export class GameEngine {
     this.state.coins -= cost;
     this.state.upgrades[key] = currentLevel + 1;
     this.state.totalUpgradesBought += 1;
+    this._recordDailyProgress('upgrades', 1);
 
     let evolvedCount = 0;
     if (key === 'baseTier') {
@@ -1573,8 +1891,11 @@ export class GameEngine {
     this.orderSpawnTimer = 0;
     this.giftSpawnTimer = 0;
     this.eventSpawnTimer = 0;
+    this.balloonSpawnTimer = 0;
+    this.balloon = null;
     this.nextGiftDelay = this._rollGiftDelay();
     this.nextEventDelay = this._rollEventDelay();
+    this.nextBalloonDelay = this._rollBalloonDelay();
     this.comboCount = 0;
 
     this._checkAchievements();
@@ -1852,6 +2173,43 @@ export class GameEngine {
         };
       }
 
+      const todayKey = this.getDateKey(this._now());
+      let daily = this._createDailyState(todayKey);
+      if (parsed.daily && typeof parsed.daily === 'object') {
+        const savedStreak = typeof parsed.daily.streak === 'number' && Number.isFinite(parsed.daily.streak)
+          ? Math.max(0, Math.floor(parsed.daily.streak))
+          : 0;
+        const savedCheckIn = typeof parsed.daily.lastCheckInDate === 'string' ? parsed.daily.lastCheckInDate : '';
+        if (parsed.daily.dateKey === todayKey && Array.isArray(parsed.daily.missions) && parsed.daily.missions.length === 3) {
+          const validIds = new Set(DAILY_MISSION_POOL.map((m) => m.id));
+          const sanitizedMissions = parsed.daily.missions.map((m, i) => {
+            const fallback = daily.missions[i];
+            if (!m || typeof m !== 'object' || !validIds.has(m.id)) return fallback;
+            const def = DAILY_MISSION_POOL.find((p) => p.id === m.id) || DAILY_MISSION_POOL[0];
+            return {
+              id: def.id,
+              metric: def.metric,
+              target: def.target,
+              secMult: def.secMult,
+              progress: typeof m.progress === 'number' && Number.isFinite(m.progress)
+                ? Math.max(0, Math.min(def.target, Math.floor(m.progress)))
+                : 0,
+              claimed: Boolean(m.claimed),
+            };
+          });
+          daily = {
+            dateKey: todayKey,
+            streak: savedStreak,
+            lastCheckInDate: savedCheckIn,
+            missions: sanitizedMissions,
+            bonusClaimed: Boolean(parsed.daily.bonusClaimed),
+          };
+        } else {
+          daily.streak = savedStreak;
+          daily.lastCheckInDate = savedCheckIn;
+        }
+      }
+
       this.state = {
         version: SAVE_VERSION,
         coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, parsed.coins) : fresh.coins,
@@ -1865,7 +2223,9 @@ export class GameEngine {
         catAffinity,
         achievements,
         eventsTriggered: typeof parsed.eventsTriggered === 'number' ? Math.max(0, Math.floor(parsed.eventsTriggered)) : 0,
+        balloonsPopped: typeof parsed.balloonsPopped === 'number' ? Math.max(0, Math.floor(parsed.balloonsPopped)) : 0,
         activeEvent,
+        daily,
         autoMergePaused: Boolean(parsed.autoMergePaused),
         orderRefreshCooldownSec: typeof parsed.orderRefreshCooldownSec === 'number' ? Math.max(0, parsed.orderRefreshCooldownSec) : 0,
         orders: orders.length > 0 ? orders : fresh.orders,

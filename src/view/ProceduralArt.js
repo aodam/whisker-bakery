@@ -796,3 +796,89 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip 
 
   ctx.restore();
 }
+
+/**
+ * Draw the floating Golden Lucky Cat Balloon visitor (Cookie-Clicker-style bonus surprise!).
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} r
+ * @param {number} time
+ */
+export function drawLuckyBalloon(ctx, cx, cy, r, time) {
+  const sway = Math.sin(time * 4.2) * 0.11;
+  const outline = '#5C3D2E';
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(sway);
+
+  // Soft radiant golden glow
+  const glow = ctx.createRadialGradient(0, -r * 0.25, r * 0.15, 0, -r * 0.25, r * 1.45);
+  glow.addColorStop(0, 'rgba(255, 224, 102, 0.58)');
+  glow.addColorStop(1, 'rgba(255, 224, 102, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.25, r * 1.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Balloon string
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = Math.max(1.5, r * 0.06);
+  ctx.beginPath();
+  ctx.moveTo(0, r * 0.28);
+  ctx.quadraticCurveTo(r * 0.16, r * 0.55, 0, r * 0.82);
+  ctx.stroke();
+
+  // Balloon body (glossy golden-pink cat-eared balloon!)
+  ctx.fillStyle = '#FFB703';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = Math.max(1.8, r * 0.075);
+  // Little cat ears on top of the balloon
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.52, -r * 0.62);
+  ctx.lineTo(-r * 0.44, -r * 1.05);
+  ctx.lineTo(-r * 0.12, -r * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(r * 0.52, -r * 0.62);
+  ctx.lineTo(r * 0.44, -r * 1.05);
+  ctx.lineTo(r * 0.12, -r * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.3, r * 0.72, r * 0.64, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glossy shine highlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.26, -r * 0.52, r * 0.2, r * 0.11, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cute golden "G" coin badge on balloon belly
+  ctx.fillStyle = '#FFF8DC';
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.24, r * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#B45309';
+  ctx.font = `900 ${Math.round(r * 0.34)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★', 0, -r * 0.23);
+
+  // Dangling mini gift pouch charm
+  roundRectPath(ctx, -r * 0.24, r * 0.78, r * 0.48, r * 0.38, r * 0.1);
+  ctx.fillStyle = '#FF758F';
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}

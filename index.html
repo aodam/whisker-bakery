@@ -114,12 +114,16 @@
     </div>
   </div>
 
-  <!-- 5-Tab Bakery Archive Modal (Recipes | Cats | Talents | Badges | Stats) -->
+  <!-- 6-Tab Bakery Archive Modal (Recipes | Daily | Cats | Talents | Badges | Stats) -->
   <div id="modal-recipes" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-wide">
       <div class="modal-header">
         <div class="archive-tabs" role="tablist">
           <button id="tab-recipes" class="tab-btn active" type="button" role="tab">📖 Recipes</button>
+          <button id="tab-daily" class="tab-btn" type="button" role="tab">
+            <span id="tab-daily-label">📅 Daily</span>
+            <span id="tab-daily-badge" class="talent-dot inline hidden">0</span>
+          </button>
           <button id="tab-cats" class="tab-btn" type="button" role="tab">🐱 Cats</button>
           <button id="tab-talents" class="tab-btn" type="button" role="tab">
             <span id="tab-talents-label">🌟 Talents</span>
@@ -144,7 +148,31 @@
         <div id="recipes-grid" class="recipes-grid"></div>
       </div>
 
-      <!-- Tab 2: Cat Affinity & Bonds -->
+      <!-- Tab 2: Daily Check-In & 3 Bakery Commissions -->
+      <div id="panel-daily" class="tab-panel hidden">
+        <div class="daily-checkin-box">
+          <div class="daily-checkin-top">
+            <div>
+              <div id="daily-checkin-title" class="wardrobe-title">📅 7-Day Cozy Stamp Card</div>
+              <div id="daily-streak-label" class="talents-note">Check-In Streak: 0 day(s)</div>
+            </div>
+            <button id="btn-daily-checkin" class="talent-buy-btn" type="button">Stamp Today!</button>
+          </div>
+          <div id="daily-days-grid" class="daily-days-grid"></div>
+        </div>
+        <div id="daily-missions-title" class="daily-section-title">Today's 3 Bakery Commissions</div>
+        <div id="daily-missions-list" class="talents-list"></div>
+        <div id="daily-all-bonus" class="daily-bonus-card">
+          <div class="talent-icon">🎁</div>
+          <div class="talent-info">
+            <div id="daily-bonus-title" class="talent-name">Full-Attendance Daily Chest</div>
+            <div id="daily-bonus-desc" class="talent-desc"></div>
+          </div>
+          <button id="btn-daily-bonus" class="talent-buy-btn" type="button" disabled>Claim</button>
+        </div>
+      </div>
+
+      <!-- Tab 3: Cat Affinity & Bonds -->
       <div id="panel-cats" class="tab-panel hidden">
         <div id="cats-note" class="talents-note panel-banner-note"></div>
         <div id="cats-list" class="cats-list"></div>

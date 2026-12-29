@@ -10,7 +10,7 @@
 
 import { BOARD_COLS, CAT_QUIPS, MAX_BOARD_SIZE, getDessert, getSellValue, getSpawnTier } from '../core/config.js';
 import { formatCoins, t } from '../core/i18n.js';
-import { drawCatCustomer, drawDessert, drawGiftBox, drawHeart, drawStar, roundRectPath } from './ProceduralArt.js';
+import { drawCatCustomer, drawDessert, drawGiftBox, drawHeart, drawLuckyBalloon, drawStar, roundRectPath } from './ProceduralArt.js';
 
 /**
  * @typedef {{ x: number, y: number, w: number, h: number }} Rect
@@ -362,6 +362,25 @@ export class CanvasRenderer {
         event.color,
         1.28
       );
+    });
+
+    this.engine.on('balloonPopped', ({ balloon, rewardType, coins }) => {
+      const pos = this.getBalloonScreenPos(balloon);
+      const bx = pos ? pos.x : this.width / 2;
+      const by = pos ? pos.y : this.height * 0.3;
+      const loc = this.engine.state.locale;
+      this.triggerShake(2.3, 0.15);
+      this.spawnRing(bx, by, 76, '#FFB703', 0.42);
+      this.spawnParticles(bx, by, '#FFD700', 20, 'star');
+      this.spawnParticles(bx, by, '#FF8FA3', 10, 'heart');
+      const msg = rewardType === 'coins'
+        ? `🎈 ${t(loc, 'balloonCoins', { v: formatCoins(coins || 0) })}`
+        : rewardType === 'fever'
+          ? `🎈 ${t(loc, 'balloonFever')}`
+          : rewardType === 'event'
+            ? `🎈 ${t(loc, 'balloonEvent')}`
+            : `🎈 ${t(loc, 'balloonGift')}`;
+      this.spawnFloater(bx, by - 14, msg, '#D97706', 1.25);
     });
 
     this.engine.on('feverStart', () => {
@@ -750,6 +769,7 @@ export class CanvasRenderer {
     this._drawFlyingMerges(ctx);
     this._drawTutorialHint(ctx);
     this._drawActionRow(ctx);
+    this._drawLuckyBalloon(ctx);
     this._drawDraggedItem(ctx);
     this._drawParticlesAndFloaters(ctx);
 
@@ -1615,6 +1635,28 @@ export class CanvasRenderer {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Compute current screen coordinates and radius for a floating Lucky Cat Balloon.
+   * @param {import('../core/GameEngine.js').LuckyBalloon | null} [b]
+   */
+  getBalloonScreenPos(b = this.engine.balloon) {
+    if (!b) return null;
+    const x = b.direction > 0 ? b.progress * this.width : (1 - b.progress) * this.width;
+    const baseY = this.height * b.yRatio;
+    const y = baseY + Math.sin(this.time * 2.8 + b.progress * 7) * 14;
+    const r = Math.max(22, Math.min(30, this.width * 0.062));
+    return { x, y, r };
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawLuckyBalloon(ctx) {
+    const pos = this.getBalloonScreenPos();
+    if (!pos) return;
+    drawLuckyBalloon(ctx, pos.x, pos.y, pos.r, this.time);
   }
 
   /**

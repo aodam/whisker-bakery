@@ -524,6 +524,12 @@ export class SoundSynth {
     });
   }
 
+  playBalloonPop() {
+    this._tone(580, 0.06, 'sine', 0.14, 0, 1280);
+    this._tone(880, 0.16, 'triangle', 0.12, 0.05);
+    this._tone(1318.51, 0.25, 'sine', 0.12, 0.11);
+  }
+
   playError() {
     this._tone(210, 0.12, 'sine', 0.08, 0, 160);
   }

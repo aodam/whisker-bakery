@@ -1185,6 +1185,79 @@ html, body {
   color: var(--cocoa-soft);
 }
 
+.daily-checkin-box {
+  background: linear-gradient(135deg, #fffdf5, #fff3dc);
+  border: 2px solid #f0c259;
+  border-radius: 15px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.daily-checkin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.daily-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.day-stamp {
+  background: #ffffff;
+  border: 2px solid #e5cfb3;
+  border-radius: 10px;
+  padding: 5px 2px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--cocoa-soft);
+}
+
+.day-stamp.current {
+  border-color: #f59e0b;
+  background: #fff9db;
+  color: var(--cocoa);
+}
+
+.day-stamp.claimed {
+  border-color: var(--matcha);
+  background: #e7fbf0;
+  color: var(--matcha-dark);
+}
+
+.day-stamp-icon {
+  font-size: 14px;
+  margin: 2px 0;
+}
+
+.daily-section-title {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: var(--cocoa);
+  margin: 2px 0 7px;
+}
+
+.daily-bonus-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff6de;
+  border: 2px solid #f0c259;
+  border-radius: 14px;
+  padding: 9px 11px;
+  margin-top: 9px;
+}
+
+.daily-bonus-card.done {
+  border-color: var(--matcha);
+  background: #f2fff7;
+}
+
 .recipe-thumb {
   width: 62px;
   height: 62px;
@@ -1561,6 +1634,10 @@ html, body {
 
   .badges-grid {
     grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  }
+
+  .daily-days-grid {
+    grid-template-columns: repeat(4, 1fr);
   }
 }
 

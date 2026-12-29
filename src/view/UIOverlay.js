@@ -42,7 +42,7 @@ export class UIOverlay {
     this.adapter = adapter;
     this.sound = sound;
     this.saveManager = saveManager;
-    /** @type {'recipes' | 'cats' | 'talents' | 'badges' | 'stats'} */
+    /** @type {'recipes' | 'daily' | 'cats' | 'talents' | 'badges' | 'stats'} */
     this._activeArchiveTab = 'recipes';
     this._selectedRecipeTier = 1;
 
@@ -108,6 +108,9 @@ export class UIOverlay {
     this.modalRecipes = byId('modal-recipes');
     this.btnRecipesClose = /** @type {HTMLButtonElement} */ (byId('btn-recipes-close'));
     this.tabRecipes = /** @type {HTMLButtonElement} */ (byId('tab-recipes'));
+    this.tabDaily = /** @type {HTMLButtonElement} */ (byId('tab-daily'));
+    this.elTabDailyLabel = byId('tab-daily-label');
+    this.elTabDailyBadge = byId('tab-daily-badge');
     this.tabCats = /** @type {HTMLButtonElement} */ (byId('tab-cats'));
     this.tabTalents = /** @type {HTMLButtonElement} */ (byId('tab-talents'));
     this.elTabTalentsLabel = byId('tab-talents-label');
@@ -115,10 +118,21 @@ export class UIOverlay {
     this.tabBadges = /** @type {HTMLButtonElement} */ (byId('tab-badges'));
     this.tabStats = /** @type {HTMLButtonElement} */ (byId('tab-stats'));
     this.panelRecipes = byId('panel-recipes');
+    this.panelDaily = byId('panel-daily');
     this.panelCats = byId('panel-cats');
     this.panelTalents = byId('panel-talents');
     this.panelBadges = byId('panel-badges');
     this.panelStats = byId('panel-stats');
+    this.elDailyCheckInTitle = byId('daily-checkin-title');
+    this.elDailyStreakLabel = byId('daily-streak-label');
+    this.btnDailyCheckIn = /** @type {HTMLButtonElement} */ (byId('btn-daily-checkin'));
+    this.elDailyDaysGrid = byId('daily-days-grid');
+    this.elDailyMissionsTitle = byId('daily-missions-title');
+    this.elDailyMissionsList = byId('daily-missions-list');
+    this.elDailyAllBonus = byId('daily-all-bonus');
+    this.elDailyBonusTitle = byId('daily-bonus-title');
+    this.elDailyBonusDesc = byId('daily-bonus-desc');
+    this.btnDailyBonus = /** @type {HTMLButtonElement} */ (byId('btn-daily-bonus'));
     this.recipesGrid = byId('recipes-grid');
     this.elRecipeDetailCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('recipe-detail-canvas'));
     this.elRecipeDetailTitle = byId('recipe-detail-title');
@@ -289,10 +303,31 @@ export class UIOverlay {
     });
     this.btnRecipesClose.addEventListener('click', () => this.closeModal(this.modalRecipes));
     this.tabRecipes.addEventListener('click', () => this.switchArchiveTab('recipes'));
+    this.tabDaily.addEventListener('click', () => this.switchArchiveTab('daily'));
     this.tabCats.addEventListener('click', () => this.switchArchiveTab('cats'));
     this.tabTalents.addEventListener('click', () => this.switchArchiveTab('talents'));
     this.tabBadges.addEventListener('click', () => this.switchArchiveTab('badges'));
     this.tabStats.addEventListener('click', () => this.switchArchiveTab('stats'));
+
+    this.btnDailyCheckIn.addEventListener('click', () => {
+      this.sound.unlock();
+      if (this.engine.claimDailyCheckIn().claimed) {
+        this.sound.playDiscovery();
+        this.saveManager.saveNow();
+        this._renderDailyTab();
+        this.updateHUD();
+      }
+    });
+
+    this.btnDailyBonus.addEventListener('click', () => {
+      this.sound.unlock();
+      if (this.engine.claimDailyAllBonus().claimed) {
+        this.sound.playPrestige();
+        this.saveManager.saveNow();
+        this._renderDailyTab();
+        this.updateHUD();
+      }
+    });
 
     this.btnTalentsRespec.addEventListener('click', () => {
       this.sound.unlock();
@@ -610,8 +645,8 @@ export class UIOverlay {
   }
 
   /**
-   * Open the 5-tab Bakery Archive modal on the requested tab.
-   * @param {'recipes' | 'cats' | 'talents' | 'badges' | 'stats'} [tab]
+   * Open the 6-tab Bakery Archive modal on the requested tab.
+   * @param {'recipes' | 'daily' | 'cats' | 'talents' | 'badges' | 'stats'} [tab]
    */
   openArchiveModal(tab = 'recipes') {
     this.switchArchiveTab(tab);
@@ -619,41 +654,117 @@ export class UIOverlay {
   }
 
   /**
-   * @param {'recipes' | 'cats' | 'talents' | 'badges' | 'stats'} tab
+   * @param {'recipes' | 'daily' | 'cats' | 'talents' | 'badges' | 'stats'} tab
    */
   switchArchiveTab(tab) {
     this._activeArchiveTab = tab;
     const loc = this.engine.state.locale;
     this.btnRecipesClose.textContent = t(loc, 'close');
     this.tabRecipes.textContent = `📖 ${t(loc, 'tabRecipes')}`;
+    this.elTabDailyLabel.textContent = `📅 ${t(loc, 'tabDaily')}`;
     this.tabCats.textContent = `🐱 ${t(loc, 'tabCats')}`;
     this.elTabTalentsLabel.textContent = `🌟 ${t(loc, 'tabTalents')}`;
     this.tabBadges.textContent = `🏆 ${t(loc, 'tabBadges')}`;
     this.tabStats.textContent = `📊 ${t(loc, 'tabStats')}`;
 
     this.tabRecipes.classList.toggle('active', tab === 'recipes');
+    this.tabDaily.classList.toggle('active', tab === 'daily');
     this.tabCats.classList.toggle('active', tab === 'cats');
     this.tabTalents.classList.toggle('active', tab === 'talents');
     this.tabBadges.classList.toggle('active', tab === 'badges');
     this.tabStats.classList.toggle('active', tab === 'stats');
 
     this.tabRecipes.setAttribute('aria-selected', String(tab === 'recipes'));
+    this.tabDaily.setAttribute('aria-selected', String(tab === 'daily'));
     this.tabCats.setAttribute('aria-selected', String(tab === 'cats'));
     this.tabTalents.setAttribute('aria-selected', String(tab === 'talents'));
     this.tabBadges.setAttribute('aria-selected', String(tab === 'badges'));
     this.tabStats.setAttribute('aria-selected', String(tab === 'stats'));
 
     this.panelRecipes.classList.toggle('hidden', tab !== 'recipes');
+    this.panelDaily.classList.toggle('hidden', tab !== 'daily');
     this.panelCats.classList.toggle('hidden', tab !== 'cats');
     this.panelTalents.classList.toggle('hidden', tab !== 'talents');
     this.panelBadges.classList.toggle('hidden', tab !== 'badges');
     this.panelStats.classList.toggle('hidden', tab !== 'stats');
 
     if (tab === 'recipes') this._renderRecipesTab();
+    else if (tab === 'daily') this._renderDailyTab();
     else if (tab === 'cats') this._renderCatsTab();
     else if (tab === 'talents') this._renderTalentsTab();
     else if (tab === 'badges') this._renderBadgesTab();
     else this._renderStatsTab();
+  }
+
+  _renderDailyTab() {
+    const loc = this.engine.state.locale;
+    const summary = this.engine.getDailySummary();
+    this.elDailyCheckInTitle.textContent = `📅 ${t(loc, 'dailyCheckInTitle')}`;
+    this.elDailyStreakLabel.textContent = t(loc, 'dailyStreakLabel', { n: summary.streak });
+    this.btnDailyCheckIn.disabled = !summary.canCheckIn;
+    this.btnDailyCheckIn.textContent = summary.canCheckIn ? `🐾 ${t(loc, 'dailyCheckInBtn')}` : t(loc, 'dailyCheckedIn');
+
+    this.elDailyDaysGrid.innerHTML = '';
+    for (const day of summary.days) {
+      const tile = document.createElement('div');
+      tile.className = `day-stamp${day.claimed ? ' claimed' : day.isCurrent ? ' current' : ''}`;
+      const iconHtml = day.claimed
+        ? '🐾'
+        : day.bonus === 'fever'
+          ? '🔥'
+          : day.bonus === 'event'
+            ? '🎉'
+            : day.bonus === 'gift'
+              ? '🎁'
+              : '<span class="coin-badge sm" aria-hidden="true">G</span>';
+      tile.innerHTML = `
+        <div>${loc === 'zh' ? day.zh : day.en}</div>
+        <div class="day-stamp-icon">${iconHtml}</div>
+        <div>+${formatCoins(day.coins, 'floor')}</div>
+      `;
+      this.elDailyDaysGrid.appendChild(tile);
+    }
+
+    this.elDailyMissionsTitle.textContent = `🎯 ${t(loc, 'dailyMissionsTitle')}`;
+    this.elDailyMissionsList.innerHTML = '';
+    for (const m of summary.missions) {
+      const row = document.createElement('div');
+      row.className = `talent-card ${m.claimed ? 'owned' : m.completed ? 'available' : ''}`;
+      row.innerHTML = `
+        <div class="talent-icon">${m.claimed ? '✓' : '📋'}</div>
+        <div class="talent-info">
+          <div class="talent-name">${loc === 'zh' ? m.zh : m.en}</div>
+          <div class="talent-desc">${m.progress} / ${m.target} · +${formatCoins(m.reward, 'floor')} G</div>
+        </div>
+        <button class="talent-buy-btn" type="button"></button>
+      `;
+      const btn = /** @type {HTMLButtonElement} */ (row.querySelector('.talent-buy-btn'));
+      if (m.claimed) {
+        btn.disabled = true;
+        btn.textContent = t(loc, 'dailyClaimed');
+      } else {
+        btn.disabled = !m.completed;
+        btn.textContent = `${t(loc, 'claim')} +${formatCoins(m.reward, 'floor')}`;
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          if (this.engine.claimDailyMission(m.id).claimed) {
+            this.sound.playQuestClaim();
+            this.saveManager.saveNow();
+            this._renderDailyTab();
+            this.updateHUD();
+          }
+        });
+      }
+      this.elDailyMissionsList.appendChild(row);
+    }
+
+    this.elDailyAllBonus.classList.toggle('done', summary.bonusClaimed);
+    this.elDailyBonusTitle.textContent = t(loc, 'dailyAllBonusTitle');
+    this.elDailyBonusDesc.textContent = t(loc, 'dailyAllBonusDesc');
+    this.btnDailyBonus.disabled = !summary.canClaimBonus;
+    this.btnDailyBonus.textContent = summary.bonusClaimed
+      ? t(loc, 'dailyClaimed')
+      : `${t(loc, 'claim')} +${formatCoins(summary.bonusReward, 'floor')}`;
   }
 
   _renderCatsTab() {
@@ -908,6 +1019,7 @@ export class UIOverlay {
       { label: t(loc, 'stats.vipOrders'),       val: st.vipOrdersCompleted.toLocaleString() },
       { label: t(loc, 'stats.giftsOpened'),     val: st.giftsOpened.toLocaleString() },
       { label: t(loc, 'stats.critBakes'),       val: st.critBakesCount.toLocaleString() },
+      { label: t(loc, 'stats.balloonsPopped'),  val: st.balloonsPopped.toLocaleString() },
       { label: t(loc, 'stats.eventsTriggered'), val: st.eventsTriggered.toLocaleString() },
       { label: t(loc, 'stats.fastestBranch'),   val: st.fastestBranchSec ? formatDuration(st.fastestBranchSec, loc) : t(loc, 'stats.notYet') },
     ];
@@ -1023,10 +1135,14 @@ export class UIOverlay {
     this.btnBgm.setAttribute('aria-pressed', String(st.bgmMuted));
     this.btnBgm.classList.toggle('muted-pill', st.bgmMuted);
 
-    // Unspent Talent Points golden badge on Archive button & Talents tab
+    // Unspent Talent Points + Claimable Daily Rewards badge on Archive button & tabs
     const availTalents = this.engine.getAvailableTalentPoints();
-    this._setText(this.elRecipesTalentBadge, String(availTalents));
-    this.elRecipesTalentBadge.classList.toggle('hidden', availTalents === 0);
+    const dailyClaimable = this.engine.getDailySummary().claimableCount;
+    const totalArchiveAlert = availTalents + dailyClaimable;
+    this._setText(this.elRecipesTalentBadge, String(totalArchiveAlert));
+    this.elRecipesTalentBadge.classList.toggle('hidden', totalArchiveAlert === 0);
+    this._setText(this.elTabDailyBadge, String(dailyClaimable));
+    this.elTabDailyBadge.classList.toggle('hidden', dailyClaimable === 0);
     this._setText(this.elTabTalentsBadge, String(availTalents));
     this.elTabTalentsBadge.classList.toggle('hidden', availTalents === 0);
 

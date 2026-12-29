@@ -42,6 +42,33 @@ export const EVENT_MIN_INTERVAL_SEC = 68;
 export const EVENT_MAX_INTERVAL_SEC = 96;
 export const EVENT_DURATION_SEC = 24;
 
+export const BALLOON_MIN_INTERVAL_SEC = 52;
+export const BALLOON_MAX_INTERVAL_SEC = 82;
+export const BALLOON_TRAVEL_SEC = 11.5;
+
+export const DAILY_CHECKIN_DAYS = [
+  { day: 1, secMult: 40,  bonus: null,    en: 'Day 1', zh: '第1天' },
+  { day: 2, secMult: 55,  bonus: null,    en: 'Day 2', zh: '第2天' },
+  { day: 3, secMult: 75,  bonus: 'fever', en: 'Day 3', zh: '第3天' },
+  { day: 4, secMult: 90,  bonus: null,    en: 'Day 4', zh: '第4天' },
+  { day: 5, secMult: 110, bonus: 'event', en: 'Day 5', zh: '第5天' },
+  { day: 6, secMult: 130, bonus: null,    en: 'Day 6', zh: '第6天' },
+  { day: 7, secMult: 180, bonus: 'gift',  en: 'Day 7', zh: '第7天' },
+];
+
+/**
+ * Pool of rotating Daily Bakery Missions (3 deterministically chosen each calendar day).
+ * @type {{ id: string, metric: 'merges' | 'orders' | 'combo' | 'gifts' | 'balloons' | 'upgrades', target: number, secMult: number, en: string, zh: string }[]}
+ */
+export const DAILY_MISSION_POOL = [
+  { id: 'dm_merges',   metric: 'merges',   target: 12, secMult: 45, en: 'Complete 12 merges today',         zh: '今日完成 12 次甜品合并' },
+  { id: 'dm_orders',   metric: 'orders',   target: 5,  secMult: 55, en: 'Serve 5 cat customers today',      zh: '今日招待 5 位猫咪顾客' },
+  { id: 'dm_combo',    metric: 'combo',    target: 3,  secMult: 50, en: 'Reach a ×3 merge combo today',     zh: '今日达成 1 次 ×3 合并连击' },
+  { id: 'dm_upgrades', metric: 'upgrades', target: 3,  secMult: 45, en: 'Buy 3 bakery upgrades today',      zh: '今日购买 3 次烘焙屋升级' },
+  { id: 'dm_gifts',    metric: 'gifts',    target: 2,  secMult: 55, en: 'Open 2 Mystery Gift Boxes today',  zh: '今日拆开 2 个神秘空投礼盒' },
+  { id: 'dm_balloons', metric: 'balloons', target: 1,  secMult: 60, en: 'Pop 1 Lucky Cat Balloon today',    zh: '今日戳破 1 只招财气球猫' },
+];
+
 export const CAT_AFFINITY_THRESHOLDS = [0, 3, 8, 16, 28, 45];
 export const CAT_MAX_AFFINITY_LEVEL = 5;
 
