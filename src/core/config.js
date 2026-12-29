@@ -52,6 +52,22 @@ export const BALLOON_MIN_INTERVAL_SEC = 52;
 export const BALLOON_MAX_INTERVAL_SEC = 82;
 export const BALLOON_TRAVEL_SEC = 11.5;
 
+export const WHEEL_ORDERS_PER_TOKEN = 5;
+export const WHEEL_MAX_TOKENS = 5;
+
+/**
+ * 6 generous zero-loss slices for the Cozy Lucky Paw Pastry Wheel (v2.4).
+ * @type {{ id: 'coins_90' | 'fever' | 'gift' | 'event' | 'cat_love' | 'jackpot', icon: string, color: string, en: string, zh: string }[]}
+ */
+export const WHEEL_SLICES = [
+  { id: 'coins_90', icon: '💰', color: '#FFF3B0', en: '90s Coins',  zh: '90秒金币' },
+  { id: 'fever',    icon: '🔥', color: '#FFD6E0', en: 'Fever 2×',   zh: '瞬间狂热' },
+  { id: 'gift',     icon: '🎁', color: '#E2F0CB', en: 'Gift Box',   zh: '空投礼盒' },
+  { id: 'event',    icon: '🎉', color: '#D4E4FF', en: 'Cozy Event', zh: '烘焙事件' },
+  { id: 'cat_love', icon: '💖', color: '#FCE1F6', en: 'All Cats+2♥', zh: '全员好感+2' },
+  { id: 'jackpot',  icon: '⭐', color: '#FFE082', en: '180s Gold!', zh: '180秒大奖' },
+];
+
 export const DAILY_CHECKIN_DAYS = [
   { day: 1, secMult: 40,  bonus: null,    en: 'Day 1', zh: '第1天' },
   { day: 2, secMult: 55,  bonus: null,    en: 'Day 2', zh: '第2天' },

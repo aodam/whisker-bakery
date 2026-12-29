@@ -825,6 +825,27 @@ export function runAllTests() {
     assert(engine.state.decor.includes('plant') && engine.state.decor.includes('fairy_lights'), 'decor kept forever across prestige');
   });
 
+  test('Lucky Paw Pastry Wheel starts with 1 free spin, charges every 5 orders & awards zero-loss prizes', () => {
+    const engine = new GameEngine({ now: () => 10_000 });
+    assert(engine.state.wheelTokens === 1, 'starts with 1 welcome spin token');
+    const coinsBefore = engine.state.coins;
+    const spin1 = engine.spinLuckyWheel(5); // jackpot slice
+    assert(spin1.spun === true && engine.state.wheelTokens === 0 && engine.state.coins > coinsBefore, 'jackpot spin awarded coins');
+    assert(engine.spinLuckyWheel(0).spun === false, 'blocks spin when 0 tokens');
+
+    // Serving 5 orders earns +1 spin token!
+    for (let i = 0; i < 5; i++) {
+      engine.state.orders = [{ id: `wo_${i}`, catVariant: i % 5, targetTier: 2, baseRewardCoins: 100, arrivedAt: i }];
+      engine.state.board[0] = { id: `wi_${i}`, tier: 2, createdAt: i };
+      engine.deliverOrder(0, `wo_${i}`);
+    }
+    assert(engine.state.wheelTokens === 1, '5 served orders recharged 1 free wheel token');
+
+    // All Cats +2♥ slice raises all 5 cat affinities at once!
+    const spinCats = engine.spinLuckyWheel(4);
+    assert(spinCats.spun === true && engine.state.catAffinity.every((pts) => pts >= 2), 'cat_love slice boosted all 5 cats');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

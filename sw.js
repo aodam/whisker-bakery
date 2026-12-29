@@ -22,6 +22,7 @@ const PRECACHE_URLS = [
   './src/view/InputController.js',
   './src/view/SoundSynth.js',
   './src/view/ShareCardGenerator.js',
+  './src/view/WheelRenderer.js',
   './src/view/UIOverlay.js',
 ];
 

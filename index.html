@@ -50,11 +50,17 @@
         <span id="quest-text" class="quest-text">🎯 Merge your first dessert</span>
         <span id="quest-progress" class="quest-progress">0/1</span>
       </div>
-      <button id="btn-quest-claim" class="quest-claim-btn" type="button" disabled>
-        <span id="quest-claim-label"></span>
-        <span class="coin-badge sm" aria-hidden="true">G</span>
-        <span id="quest-claim-cost">30</span>
-      </button>
+      <div class="quest-right-actions">
+        <button id="btn-wheel-quick" class="wheel-quick-btn hidden" type="button" title="Lucky Pastry Wheel">
+          <span>🎡</span>
+          <span id="wheel-quick-count">1</span>
+        </button>
+        <button id="btn-quest-claim" class="quest-claim-btn" type="button" disabled>
+          <span id="quest-claim-label"></span>
+          <span class="coin-badge sm" aria-hidden="true">G</span>
+          <span id="quest-claim-cost">30</span>
+        </button>
+      </div>
     </div>
 
     <!-- Main Play Area -->
@@ -172,6 +178,14 @@
             <div id="daily-bonus-desc" class="talent-desc"></div>
           </div>
           <button id="btn-daily-bonus" class="talent-buy-btn" type="button" disabled>Claim</button>
+        </div>
+        <div class="daily-bonus-card wheel-promo-card">
+          <div class="talent-icon">🎡</div>
+          <div class="talent-info">
+            <div id="daily-wheel-title" class="talent-name">Lucky Paw Pastry Wheel</div>
+            <div id="daily-wheel-sub" class="talent-desc"></div>
+          </div>
+          <button id="btn-open-wheel-daily" class="talent-buy-btn" type="button">Spin</button>
         </div>
       </div>
 
@@ -294,6 +308,22 @@
         <button id="btn-offline-collect" class="action-btn secondary" type="button">Collect</button>
         <button id="btn-offline-double" class="action-btn primary" type="button">2× Collect</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Lucky Paw Pastry Wheel Modal -->
+  <div id="modal-wheel" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-center">
+      <div class="modal-header">
+        <h3 id="wheel-title">🎡 Lucky Paw Pastry Wheel</h3>
+        <button id="btn-wheel-close" class="pill-btn compact" type="button">Close</button>
+      </div>
+      <div id="wheel-tokens-label" class="talents-note">Free Spins: 1/5</div>
+      <div class="wheel-canvas-wrap">
+        <canvas id="wheel-canvas" width="300" height="300" class="wheel-canvas"></canvas>
+      </div>
+      <div id="wheel-result" class="wheel-result"></div>
+      <button id="btn-wheel-spin" class="action-btn primary wheel-spin-btn" type="button">🐾 Spin Free! (1)</button>
     </div>
   </div>
 

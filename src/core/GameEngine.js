@@ -41,6 +41,9 @@ import {
   BALLOON_MIN_INTERVAL_SEC,
   BALLOON_MAX_INTERVAL_SEC,
   BALLOON_TRAVEL_SEC,
+  WHEEL_ORDERS_PER_TOKEN,
+  WHEEL_MAX_TOKENS,
+  WHEEL_SLICES,
   DAILY_CHECKIN_DAYS,
   DAILY_MISSION_POOL,
   CAT_AFFINITY_THRESHOLDS,
@@ -100,6 +103,9 @@ import { detectDefaultLocale } from './i18n.js';
  *   achievements: string[],
  *   eventsTriggered: number,
  *   balloonsPopped: number,
+ *   wheelTokens: number,
+ *   wheelOrderProgress: number,
+ *   wheelSpinsCompleted: number,
  *   activeEvent: ActiveCozyEvent | null,
  *   daily: DailyState,
  *   autoMergePaused: boolean,
@@ -362,6 +368,9 @@ export class GameEngine {
       achievements: [],
       eventsTriggered: 0,
       balloonsPopped: 0,
+      wheelTokens: 1,
+      wheelOrderProgress: 0,
+      wheelSpinsCompleted: 0,
       activeEvent: null,
       daily: this._createDailyState(this.getDateKey(now)),
       autoMergePaused: false,
@@ -1080,6 +1089,67 @@ export class GameEngine {
   }
 
   /**
+   * Spin the Lucky Paw Pastry Wheel using 1 free Spin Token (zero-loss generous prizes!).
+   * @param {number} [forcedIndex] optional 0..5 index for deterministic tests
+   */
+  spinLuckyWheel(forcedIndex) {
+    if (this.state.wheelTokens <= 0) return { spun: false };
+    this.state.wheelTokens -= 1;
+    this.state.wheelSpinsCompleted += 1;
+
+    const sliceIndex = typeof forcedIndex === 'number'
+      ? ((Math.floor(forcedIndex) % WHEEL_SLICES.length) + WHEEL_SLICES.length) % WHEEL_SLICES.length
+      : Math.floor(this._rng() * WHEEL_SLICES.length);
+    const slice = WHEEL_SLICES[sliceIndex];
+    const baseRate = Math.max(2, this.getBaseIncomePerSec());
+    const mult = this.getTotalMultiplier();
+    let coins = 0;
+
+    if (slice.id === 'coins_90') {
+      coins = Math.max(120, Math.round(baseRate * 90 * mult));
+      this._addCoins(coins);
+    } else if (slice.id === 'jackpot') {
+      coins = Math.max(260, Math.round(baseRate * 180 * mult));
+      this._addCoins(coins);
+    } else if (slice.id === 'fever') {
+      if (this.state.feverRemainingSec > 0) {
+        this.state.feverRemainingSec = Math.min(35, this.state.feverRemainingSec + 15);
+      } else {
+        this._addFeverProgress(FEVER_THRESHOLD);
+      }
+      coins = Math.max(60, Math.round(baseRate * 35 * mult));
+      this._addCoins(coins);
+    } else if (slice.id === 'gift') {
+      const idx = this.spawnGiftBox();
+      if (idx < 0) {
+        coins = Math.max(160, Math.round(baseRate * 120 * mult));
+        this._addCoins(coins);
+      }
+    } else if (slice.id === 'event') {
+      if (!this.state.activeEvent) {
+        this.triggerCozyEvent();
+      } else {
+        coins = Math.max(160, Math.round(baseRate * 120 * mult));
+        this._addCoins(coins);
+      }
+    } else if (slice.id === 'cat_love') {
+      for (let i = 0; i < CAT_VARIANTS.length; i++) {
+        const oldLv = getCatAffinityLevel(this.state.catAffinity[i] || 0);
+        this.state.catAffinity[i] = (this.state.catAffinity[i] || 0) + 2;
+        const newLv = getCatAffinityLevel(this.state.catAffinity[i]);
+        if (newLv > oldLv) {
+          this.emit('catLevelUp', { catIdx: i, cat: CAT_VARIANTS[i], newLevel: newLv, heartGain: 2 });
+        }
+      }
+    }
+
+    this._checkAchievements();
+    this.emit('wheelSpun', { sliceIndex, slice, coins });
+    this.emit('stateChanged', this.state);
+    return { spun: true, sliceIndex, slice, coins };
+  }
+
+  /**
    * Trigger a random (or explicitly chosen) positive Cozy Bakery Event.
    * @param {'tea_rush' | 'golden_oven' | 'cat_parade'} [forcedId]
    */
@@ -1654,6 +1724,16 @@ export class GameEngine {
     this.state.ordersCompleted += 1;
     this.state.totalOrdersCompleted += 1;
     this._recordDailyProgress('orders', 1);
+
+    // Charge free Lucky Paw Pastry Wheel spin token every 5 orders!
+    if (this.state.wheelTokens < WHEEL_MAX_TOKENS) {
+      this.state.wheelOrderProgress += 1;
+      if (this.state.wheelOrderProgress >= WHEEL_ORDERS_PER_TOKEN) {
+        this.state.wheelOrderProgress -= WHEEL_ORDERS_PER_TOKEN;
+        this.state.wheelTokens = Math.min(WHEEL_MAX_TOKENS, this.state.wheelTokens + 1);
+        this.emit('wheelTokenEarned', { tokens: this.state.wheelTokens });
+      }
+    }
     if (order.isVip) {
       this.state.vipOrdersCompleted += 1;
     }
@@ -2476,6 +2556,15 @@ export class GameEngine {
         achievements,
         eventsTriggered: typeof parsed.eventsTriggered === 'number' ? Math.max(0, Math.floor(parsed.eventsTriggered)) : 0,
         balloonsPopped: typeof parsed.balloonsPopped === 'number' ? Math.max(0, Math.floor(parsed.balloonsPopped)) : 0,
+        wheelTokens: typeof parsed.wheelTokens === 'number' && Number.isFinite(parsed.wheelTokens)
+          ? Math.max(0, Math.min(WHEEL_MAX_TOKENS, Math.floor(parsed.wheelTokens)))
+          : 1,
+        wheelOrderProgress: typeof parsed.wheelOrderProgress === 'number' && Number.isFinite(parsed.wheelOrderProgress)
+          ? Math.max(0, Math.min(WHEEL_ORDERS_PER_TOKEN - 1, Math.floor(parsed.wheelOrderProgress)))
+          : 0,
+        wheelSpinsCompleted: typeof parsed.wheelSpinsCompleted === 'number' && Number.isFinite(parsed.wheelSpinsCompleted)
+          ? Math.max(0, Math.floor(parsed.wheelSpinsCompleted))
+          : 0,
         activeEvent,
         daily,
         autoMergePaused: Boolean(parsed.autoMergePaused),

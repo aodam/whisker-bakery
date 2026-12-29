@@ -30,6 +30,7 @@ import {
 import { formatCoins, formatDuration, t } from '../core/i18n.js';
 import { drawCatCustomer, drawDessert } from './ProceduralArt.js';
 import { generateBakeryCardPng } from './ShareCardGenerator.js';
+import { WheelRenderer } from './WheelRenderer.js';
 
 export class UIOverlay {
   /**
@@ -77,6 +78,8 @@ export class UIOverlay {
     this.btnQuestClaim = /** @type {HTMLButtonElement} */ (byId('btn-quest-claim'));
     this.elQuestClaimLabel = byId('quest-claim-label');
     this.elQuestClaimCost = byId('quest-claim-cost');
+    this.btnWheelQuick = /** @type {HTMLButtonElement} */ (byId('btn-wheel-quick'));
+    this.elWheelQuickCount = byId('wheel-quick-count');
 
     // Header actions
     this.btnBoost = /** @type {HTMLButtonElement} */ (byId('btn-boost'));
@@ -137,6 +140,21 @@ export class UIOverlay {
     this.elDailyBonusTitle = byId('daily-bonus-title');
     this.elDailyBonusDesc = byId('daily-bonus-desc');
     this.btnDailyBonus = /** @type {HTMLButtonElement} */ (byId('btn-daily-bonus'));
+    this.elDailyWheelTitle = byId('daily-wheel-title');
+    this.elDailyWheelSub = byId('daily-wheel-sub');
+    this.btnOpenWheelDaily = /** @type {HTMLButtonElement} */ (byId('btn-open-wheel-daily'));
+
+    // Lucky Paw Pastry Wheel modal
+    this.modalWheel = byId('modal-wheel');
+    this.elWheelTitle = byId('wheel-title');
+    this.btnWheelClose = /** @type {HTMLButtonElement} */ (byId('btn-wheel-close'));
+    this.elWheelTokensLabel = byId('wheel-tokens-label');
+    this.elWheelResult = byId('wheel-result');
+    this.btnWheelSpin = /** @type {HTMLButtonElement} */ (byId('btn-wheel-spin'));
+    const wheelCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('wheel-canvas'));
+    this.wheelRenderer = new WheelRenderer(wheelCanvas, {
+      onPegTick: () => this.sound.playWheelTick(),
+    });
     this.recipesGrid = byId('recipes-grid');
     this.elRecipeDetailCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('recipe-detail-canvas'));
     this.elRecipeDetailTitle = byId('recipe-detail-title');
@@ -350,6 +368,41 @@ export class UIOverlay {
         this._renderDailyTab();
         this.updateHUD();
       }
+    });
+
+    // Lucky Paw Pastry Wheel interactions
+    const openWheelModal = () => {
+      this.sound.unlock();
+      this.closeModal(this.modalRecipes);
+      this.elWheelResult.textContent = '';
+      this._renderWheelModal();
+      this.openModal(this.modalWheel);
+    };
+    this.btnWheelQuick.addEventListener('click', openWheelModal);
+    this.btnOpenWheelDaily.addEventListener('click', openWheelModal);
+    this.btnWheelClose.addEventListener('click', () => {
+      if (!this.wheelRenderer.isSpinning()) this.closeModal(this.modalWheel);
+    });
+    this.btnWheelSpin.addEventListener('click', async () => {
+      this.sound.unlock();
+      if (this.wheelRenderer.isSpinning() || this.engine.state.wheelTokens <= 0) return;
+      const loc = this.engine.state.locale;
+      const res = this.engine.spinLuckyWheel();
+      if (!res.spun || typeof res.sliceIndex !== 'number' || !res.slice) return;
+      this.saveManager.saveNow();
+      this.btnWheelSpin.disabled = true;
+      this.btnWheelClose.disabled = true;
+      this.btnWheelSpin.textContent = t(loc, 'wheelSpinning');
+      this.elWheelResult.textContent = '';
+      await this.wheelRenderer.spinTo(res.sliceIndex, loc);
+      this.sound.playWheelWin();
+      this.adapter.happyTime();
+      const sliceName = loc === 'zh' ? res.slice.zh : res.slice.en;
+      const extra = res.coins && res.coins > 0 ? ` (+${formatCoins(res.coins, 'floor')} G)` : '';
+      this.elWheelResult.textContent = `${t(loc, 'wheelWonLabel', { name: sliceName })}${extra}`;
+      this.btnWheelClose.disabled = false;
+      this._renderWheelModal();
+      this.updateHUD();
     });
 
     this.btnTalentsRespec.addEventListener('click', () => {
@@ -625,9 +678,12 @@ export class UIOverlay {
       this.updateHUD();
     });
 
-    for (const modal of [this.modalRecipes, this.modalReset, this.modalPrestige, this.modalData, this.modalBreakdown]) {
+    for (const modal of [this.modalRecipes, this.modalReset, this.modalPrestige, this.modalData, this.modalBreakdown, this.modalWheel]) {
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) this.closeModal(modal);
+        if (e.target === modal) {
+          if (modal === this.modalWheel && this.wheelRenderer.isSpinning()) return;
+          this.closeModal(modal);
+        }
       });
     }
   }
@@ -712,8 +768,9 @@ export class UIOverlay {
    * Close any currently open non-blocking modal (wired to Escape shortcut).
    */
   closeTopModal() {
-    for (const modal of [this.modalReset, this.modalBreakdown, this.modalData, this.modalPrestige, this.modalRecipes]) {
+    for (const modal of [this.modalReset, this.modalWheel, this.modalBreakdown, this.modalData, this.modalPrestige, this.modalRecipes]) {
       if (!modal.classList.contains('hidden')) {
+        if (modal === this.modalWheel && this.wheelRenderer.isSpinning()) return;
         this.closeModal(modal);
         return;
       }
@@ -882,6 +939,33 @@ export class UIOverlay {
     this.btnDailyBonus.textContent = summary.bonusClaimed
       ? t(loc, 'dailyClaimed')
       : `${t(loc, 'claim')} +${formatCoins(summary.bonusReward, 'floor')}`;
+
+    this.elDailyWheelTitle.textContent = `🎡 ${t(loc, 'wheelTitle')}`;
+    this.elDailyWheelSub.textContent = t(loc, 'wheelTokensLabel', {
+      t: this.engine.state.wheelTokens,
+      p: this.engine.state.wheelOrderProgress,
+    });
+    this.btnOpenWheelDaily.textContent = this.engine.state.wheelTokens > 0
+      ? `🎡 ${t(loc, 'wheelOpenBtn')} (${this.engine.state.wheelTokens})`
+      : t(loc, 'wheelOpenBtn');
+  }
+
+  _renderWheelModal() {
+    const loc = this.engine.state.locale;
+    const st = this.engine.state;
+    this.elWheelTitle.textContent = `🎡 ${t(loc, 'wheelTitle')}`;
+    this.btnWheelClose.textContent = t(loc, 'close');
+    this.elWheelTokensLabel.textContent = t(loc, 'wheelTokensLabel', {
+      t: st.wheelTokens,
+      p: st.wheelOrderProgress,
+    });
+    this.wheelRenderer.draw(loc);
+    if (!this.wheelRenderer.isSpinning()) {
+      this.btnWheelSpin.disabled = st.wheelTokens <= 0;
+      this.btnWheelSpin.textContent = st.wheelTokens > 0
+        ? `🐾 ${t(loc, 'wheelSpinBtn')}`
+        : t(loc, 'wheelNoTokens', { n: Math.max(1, 5 - st.wheelOrderProgress) });
+    }
   }
 
   _renderCatsTab() {
@@ -1375,6 +1459,11 @@ export class UIOverlay {
     this._setText(this.elQuestClaimLabel, q.completed ? t(loc, 'claim') : '');
     this.elQuestClaimLabel.classList.toggle('hidden', !q.completed);
     this._setText(this.elQuestClaimCost, formatCoins(q.reward, 'floor'));
+
+    // Quick Lucky Wheel button on Quest Bar when free spin token(s) are ready
+    const wheelToks = st.wheelTokens;
+    this.btnWheelQuick.classList.toggle('hidden', wheelToks <= 0);
+    this._setText(this.elWheelQuickCount, String(wheelToks));
 
     // Prestige / New Branch button
     const prestige = this.engine.getPrestigePreview();

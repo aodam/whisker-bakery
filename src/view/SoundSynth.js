@@ -558,6 +558,17 @@ export class SoundSynth {
     this._tone(1318.51, 0.25, 'sine', 0.12, 0.11);
   }
 
+  playWheelTick() {
+    this._tone(720, 0.032, 'triangle', 0.085, 0, 520);
+  }
+
+  playWheelWin() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((n, i) => {
+      this._tone(n, 0.28, 'triangle', 0.12, i * 0.055);
+    });
+  }
+
   playError() {
     this._tone(210, 0.12, 'sine', 0.08, 0, 160);
   }
