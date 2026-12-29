@@ -16,6 +16,10 @@ export const FEVER_THRESHOLD = 100;
 export const FEVER_DURATION_SEC = 20;
 export const FEVER_MULTIPLIER = 2;
 
+export const COMBO_WINDOW_MS = 3200;
+export const COMBO_MAX = 10;
+export const COMBO_BONUS_PER_STEP = 0.2; // +20% merge coins per combo step above 1
+
 export const BOOST_DURATION_SEC = 60;
 export const BOOST_MULTIPLIER = 2;
 export const BOOST_COOLDOWN_SEC = 90;

@@ -389,6 +389,38 @@ export function runAllTests() {
     results._simMinutesToLv9 = +(reachedLv9Sec / 60).toFixed(1);
   });
 
+  test('Combo chain: escalates bonus coins, emits milestones, decays cleanly & isolates Cat Helper auto-merges', () => {
+    let clock = 10_000;
+    const engine = new GameEngine({ now: () => clock });
+    engine.state.board.fill(null);
+    for (let i = 0; i < 8; i++) {
+      engine.state.board[i] = { id: `c_${i}`, tier: 1, createdAt: i };
+    }
+    /** @type {number[]} */
+    const milestones = [];
+    engine.on('comboMilestone', ({ combo }) => milestones.push(combo));
+
+    const r1 = engine.tryMoveOrMerge(0, 1); // combo 1
+    clock += 1000;
+    const r2 = engine.tryMoveOrMerge(2, 3); // combo 2
+    clock += 1000;
+    const r3 = engine.tryMoveOrMerge(4, 5); // combo 3 -> milestone!
+    assert(r1.combo === 1 && r2.combo === 2 && r3.combo === 3, 'combo increments on rapid merges');
+    assert((r3.bonusCoins || 0) > (r1.bonusCoins || 0), 'combo x3 awards more bonus coins than x1');
+    assert(milestones.includes(3), 'combo x3 triggers comboMilestone event');
+    assert(engine.getComboState(clock).count === 3 && engine.getComboState(clock).bonusMult > 1.3, 'getComboState reports active streak');
+
+    // Cat Helper auto-merge should NOT overwrite or inflate manual bestCombo
+    engine.state.board[8] = { id: 'a1', tier: 1, createdAt: 9 };
+    engine.state.board[9] = { id: 'a2', tier: 1, createdAt: 10 };
+    assert(engine.performAutoMerge({ protectOrders: false }) === true, 'auto merge ran');
+    assert(engine.state.bestCombo === 3, 'auto merge preserves manual bestCombo');
+
+    // After > COMBO_WINDOW_MS (3.2s), combo state expires
+    clock += 4000;
+    assert(engine.getComboState(clock).count === 0, 'combo expires after window');
+  });
+
   test('Number & duration formatting helpers (strict floor vs ceil affordability invariant)', () => {
     assert(formatCoins(999, 'floor') === '999', '999 formatted');
     assert(formatCoins(1250, 'floor') === '1.25K', '1.25K formatted');

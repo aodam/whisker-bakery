@@ -563,13 +563,18 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
     }
   }
 
-  // Subtle twinkle for high-tier desserts (Lv.9+)
-  if (!silhouette && tier >= 9 && time > 0) {
-    const sp = 0.5 + 0.5 * Math.sin(time * 5 + tier);
-    if (sp > 0.35) {
+  // Subtle twinkle for high-tier desserts (Lv.7+ gentle glow, Lv.9+ golden star)
+  if (!silhouette && tier >= 7 && time > 0) {
+    const sp = 0.5 + 0.5 * Math.sin(time * 4.5 + tier * 1.3);
+    if (sp > 0.32) {
       ctx.save();
-      ctx.globalAlpha = sp * 0.85;
-      drawStar(ctx, -r * 0.52, -r * 0.5, r * 0.13, '#FFF9C4', '#D98C00');
+      ctx.globalAlpha = sp * (tier >= 9 ? 0.9 : 0.65);
+      drawStar(ctx, -r * 0.52, -r * 0.5, r * (tier >= 9 ? 0.14 : 0.11), '#FFF9C4', '#D98C00');
+      if (tier >= 10) {
+        const sp2 = 0.5 + 0.5 * Math.cos(time * 5.2 + tier);
+        ctx.globalAlpha = sp2 * 0.8;
+        drawStar(ctx, r * 0.48, -r * 0.44, r * 0.1, '#FFE5EC', '#FF5C8A');
+      }
       ctx.restore();
     }
   }
@@ -612,10 +617,20 @@ export function drawDessert(ctx, tier, cx, cy, r, opts = {}) {
 export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip = false) {
   const cat = CAT_VARIANTS[variantId % CAT_VARIANTS.length];
   const bob = Math.sin(time * (excited ? 9 : 3) + variantId) * r * (excited ? 0.08 : 0.03);
+  const earTwitch = Math.sin(time * 2.3 + variantId * 3.7) > 0.94 ? 0.14 : 0;
   const blinking = !excited && Math.sin(time * 1.7 + variantId * 2.1) > 0.96;
 
   ctx.save();
   ctx.translate(cx, cy + bob);
+
+  // Floating mini heart when cat sees its desired dessert ready on the tray!
+  if (excited && time > 0) {
+    const hp = (time * 1.2 + variantId * 0.37) % 1;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(hp * Math.PI) * 0.88;
+    drawHeart(ctx, r * 0.72, -r * 0.45 - hp * r * 0.55, r * 0.18, '#FF758F');
+    ctx.restore();
+  }
 
   if (isVip) {
     const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.15);
@@ -633,7 +648,7 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip 
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Ears
+  // Ears (with playful right-ear twitch!)
   ctx.fillStyle = cat.ear;
   ctx.beginPath();
   ctx.moveTo(-r * 0.68, -r * 0.25);
@@ -643,6 +658,8 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip 
   ctx.fill();
   ctx.stroke();
 
+  ctx.save();
+  ctx.rotate(earTwitch);
   ctx.beginPath();
   ctx.moveTo(r * 0.68, -r * 0.25);
   ctx.lineTo(r * 0.56, -r * 0.88);
@@ -650,6 +667,7 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip 
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
 
   ctx.fillStyle = '#FFB3C1';
   ctx.beginPath();
@@ -657,10 +675,17 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip 
   ctx.lineTo(-r * 0.5, -r * 0.7);
   ctx.lineTo(-r * 0.24, -r * 0.5);
   ctx.closePath();
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate(earTwitch);
+  ctx.beginPath();
   ctx.moveTo(r * 0.55, -r * 0.34);
   ctx.lineTo(r * 0.5, -r * 0.7);
   ctx.lineTo(r * 0.24, -r * 0.5);
+  ctx.closePath();
   ctx.fill();
+  ctx.restore();
 
   // Head
   ctx.fillStyle = cat.body;
@@ -741,6 +766,20 @@ export function drawCatCustomer(ctx, variantId, cx, cy, r, time, excited, isVip 
   ctx.beginPath();
   ctx.arc(-r * 0.08, r * 0.18, r * 0.08, 0, Math.PI);
   ctx.arc(r * 0.08, r * 0.18, r * 0.08, 0, Math.PI);
+  ctx.stroke();
+
+  // Cute whiskers
+  ctx.strokeStyle = 'rgba(74, 44, 29, 0.55)';
+  ctx.lineWidth = Math.max(1.1, r * 0.045);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.52, r * 0.06);
+  ctx.lineTo(-r * 0.86, r * 0.01);
+  ctx.moveTo(-r * 0.52, r * 0.18);
+  ctx.lineTo(-r * 0.84, r * 0.22);
+  ctx.moveTo(r * 0.52, r * 0.06);
+  ctx.lineTo(r * 0.86, r * 0.01);
+  ctx.moveTo(r * 0.52, r * 0.18);
+  ctx.lineTo(r * 0.84, r * 0.22);
   ctx.stroke();
 
   // Collar + golden bell

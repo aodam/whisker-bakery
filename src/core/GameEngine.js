@@ -14,6 +14,9 @@ import {
   FEVER_THRESHOLD,
   FEVER_DURATION_SEC,
   FEVER_MULTIPLIER,
+  COMBO_WINDOW_MS,
+  COMBO_MAX,
+  COMBO_BONUS_PER_STEP,
   BOOST_DURATION_SEC,
   BOOST_MULTIPLIER,
   BOOST_COOLDOWN_SEC,
@@ -319,6 +322,23 @@ export class GameEngine {
   }
 
   /**
+   * Live manual merge combo streak state (for HUD/Canvas combo meter).
+   * @param {number} [nowMs]
+   */
+  getComboState(nowMs = this._now()) {
+    if (this.comboCount <= 0 || this.lastMergeAt <= 0) {
+      return { count: 0, remainingRatio: 0, bonusMult: 1 };
+    }
+    const elapsed = Math.max(0, nowMs - this.lastMergeAt);
+    if (elapsed > COMBO_WINDOW_MS) {
+      return { count: 0, remainingRatio: 0, bonusMult: 1 };
+    }
+    const remainingRatio = Math.max(0, Math.min(1, 1 - elapsed / COMBO_WINDOW_MS));
+    const bonusMult = 1 + (this.comboCount - 1) * COMBO_BONUS_PER_STEP;
+    return { count: this.comboCount, remainingRatio, bonusMult };
+  }
+
+  /**
    * Count empty board slots within active board size.
    */
   getEmptyIndices() {
@@ -577,9 +597,10 @@ export class GameEngine {
    * Drag/drop action between two board indices: merge if identical dessert tier, move if empty, swap if different.
    * @param {number} fromIdx
    * @param {number} toIdx
+   * @param {{ isAuto?: boolean }} [opts]
    * @returns {{ action: 'none' | 'move' | 'swap' | 'merge', tier?: number, combo?: number, bonusCoins?: number }}
    */
-  tryMoveOrMerge(fromIdx, toIdx) {
+  tryMoveOrMerge(fromIdx, toIdx, opts = {}) {
     const size = this.getBoardSize();
     if (fromIdx < 0 || fromIdx >= size || toIdx < 0 || toIdx >= size || fromIdx === toIdx) {
       return { action: 'none' };
@@ -599,14 +620,20 @@ export class GameEngine {
 
     if (!source.isGift && !target.isGift && source.tier === target.tier && source.tier < MAX_TIER) {
       const now = this._now();
-      if (now - this.lastMergeAt <= 2600) {
-        this.comboCount = Math.min(8, this.comboCount + 1);
-      } else {
-        this.comboCount = 1;
-      }
-      this.lastMergeAt = now;
-      if (this.comboCount > this.state.bestCombo) {
-        this.state.bestCombo = this.comboCount;
+      const isAuto = Boolean(opts.isAuto);
+      let effectiveCombo = 1;
+
+      if (!isAuto) {
+        if (now - this.lastMergeAt <= COMBO_WINDOW_MS) {
+          this.comboCount = Math.min(COMBO_MAX, this.comboCount + 1);
+        } else {
+          this.comboCount = 1;
+        }
+        this.lastMergeAt = now;
+        effectiveCombo = this.comboCount;
+        if (this.comboCount > this.state.bestCombo) {
+          this.state.bestCombo = this.comboCount;
+        }
       }
 
       const newTier = source.tier + 1;
@@ -621,12 +648,13 @@ export class GameEngine {
       this.state.totalMergesCompleted += 1;
 
       const dessert = getDessert(newTier);
-      const comboMult = 1 + (this.comboCount - 1) * 0.15;
+      const comboMult = 1 + (effectiveCombo - 1) * COMBO_BONUS_PER_STEP;
       const bonusCoins = Math.max(2, Math.round(dessert.incomePerSec * 2.5 * this.getTotalMultiplier() * comboMult));
       this._addCoins(bonusCoins);
 
       const isNewDiscovery = this._recordTierUnlocked(newTier);
-      this._addFeverProgress(6);
+      const feverGain = 6 + (effectiveCombo >= 2 ? Math.min(6, (effectiveCombo - 1) * 1.5) : 0);
+      this._addFeverProgress(feverGain);
 
       this.emit('merge', {
         fromIdx,
@@ -634,12 +662,16 @@ export class GameEngine {
         tier: newTier,
         sourceTier: source.tier,
         item: newItem,
-        combo: this.comboCount,
+        combo: effectiveCombo,
         bonusCoins,
         isNewDiscovery,
+        isAuto,
       });
+      if (!isAuto && (effectiveCombo === 3 || effectiveCombo === 5 || effectiveCombo === 8 || effectiveCombo === 10)) {
+        this.emit('comboMilestone', { combo: effectiveCombo, toIdx, tier: newTier });
+      }
       this.emit('stateChanged', this.state);
-      return { action: 'merge', tier: newTier, combo: this.comboCount, bonusCoins };
+      return { action: 'merge', tier: newTier, combo: effectiveCombo, bonusCoins };
     }
 
     this.state.board[toIdx] = source;
@@ -757,7 +789,7 @@ export class GameEngine {
       if (indices.length >= needed) {
         const fromIdx = indices[0];
         const toIdx = indices[1];
-        const result = this.tryMoveOrMerge(fromIdx, toIdx);
+        const result = this.tryMoveOrMerge(fromIdx, toIdx, { isAuto: true });
         if (result.action === 'merge') {
           this.emit('autoMerge', { fromIdx, toIdx, tier: result.tier });
           return true;

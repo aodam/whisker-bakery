@@ -124,6 +124,20 @@ const STEPS_PER_BAR = 8;
 const TOTAL_STEPS = BGM_BARS.length * STEPS_PER_BAR; // 256 steps
 const BASE_STEP_SEC = 0.268; // ~112 BPM eighth notes -> ~68.6s full cycle
 
+/**
+ * Per-Branch Theme acoustic presets (key transposition, warmth filter, lead timbre & swing).
+ * 0: Strawberry Cream (C Major, warm Parisian café)
+ * 1: Kyoto Matcha (D Major, calm woody zen pluck)
+ * 2: Starlight Berry (Bb Major, dreamy celesta shimmer)
+ * 3: Royal Honey (F Major, bright golden lounge)
+ */
+const THEME_MUSIC_PRESETS = [
+  { transpose: 0,  cutoff: 2100, swing: 0.022, leadWave: /** @type {OscillatorType} */ ('triangle'), shimmer: 0.0055, tempoMult: 1.0 },
+  { transpose: 2,  cutoff: 1850, swing: 0.014, leadWave: /** @type {OscillatorType} */ ('sine'),     shimmer: 0.0085, tempoMult: 1.03 },
+  { transpose: -2, cutoff: 1700, swing: 0.025, leadWave: /** @type {OscillatorType} */ ('sine'),     shimmer: 0.0105, tempoMult: 1.04 },
+  { transpose: 5,  cutoff: 2450, swing: 0.020, leadWave: /** @type {OscillatorType} */ ('triangle'), shimmer: 0.0075, tempoMult: 0.97 },
+];
+
 export class SoundSynth {
   constructor() {
     /** @type {AudioContext | null} */
@@ -136,11 +150,34 @@ export class SoundSynth {
     this.muted = false;
     this.bgmMuted = false;
     this._hidden = false;
+    this._themeIndex = 0;
+    this._isFever = false;
     /** @type {number | null} */
     this._bgmTimer = null;
     this._bgmStep = 0;
     this._bgmCycle = 0;
     this._nextStepTime = 0;
+  }
+
+  /**
+   * Synchronize BGM key, tone filter, and tempo with current Branch Theme & Fever mode.
+   * @param {number} themeIndex
+   * @param {boolean} isFever
+   */
+  setMusicMood(themeIndex, isFever) {
+    const idx = ((Math.floor(themeIndex) % THEME_MUSIC_PRESETS.length) + THEME_MUSIC_PRESETS.length) % THEME_MUSIC_PRESETS.length;
+    const feverBool = Boolean(isFever);
+    if (this._themeIndex === idx && this._isFever === feverBool) return;
+    this._themeIndex = idx;
+    this._isFever = feverBool;
+
+    if (this._ctx && this._bgmFilter) {
+      const preset = THEME_MUSIC_PRESETS[this._themeIndex];
+      const targetCutoff = preset.cutoff + (this._isFever ? 600 : 0);
+      const now = this._ctx.currentTime;
+      this._bgmFilter.frequency.cancelScheduledValues(now);
+      this._bgmFilter.frequency.setTargetAtTime(targetCutoff, now, 0.25);
+    }
   }
 
   /**
@@ -184,10 +221,12 @@ export class SoundSynth {
         this._nextStepTime = now + 0.06;
       }
       while (this._nextStepTime < now + 0.18) {
+        const preset = THEME_MUSIC_PRESETS[this._themeIndex] || THEME_MUSIC_PRESETS[0];
+        const stepSec = BASE_STEP_SEC * preset.tempoMult * (this._isFever ? 0.88 : 1.0);
         // Subtle café jazz swing on off-beat eighth notes
-        const swingOffset = (this._bgmStep % 2 === 1) ? 0.022 : 0;
-        this._scheduleBgmStep(this._bgmStep, this._nextStepTime + swingOffset);
-        this._nextStepTime += BASE_STEP_SEC;
+        const swingOffset = (this._bgmStep % 2 === 1) ? preset.swing : 0;
+        this._scheduleBgmStep(this._bgmStep, this._nextStepTime + swingOffset, stepSec, preset);
+        this._nextStepTime += stepSec;
         this._bgmStep = (this._bgmStep + 1) % TOTAL_STEPS;
         if (this._bgmStep === 0) {
           this._bgmCycle += 1;
@@ -200,33 +239,41 @@ export class SoundSynth {
    * Schedule one eighth-note step of the 32-bar café BGM onto the Web Audio clock.
    * @param {number} step 0..255
    * @param {number} atTime AudioContext timestamp
+   * @param {number} stepSec current eighth-note duration
+   * @param {typeof THEME_MUSIC_PRESETS[number]} preset
    */
-  _scheduleBgmStep(step, atTime) {
+  _scheduleBgmStep(step, atTime, stepSec, preset) {
     if (!this._ctx || !this._bgmBus) return;
     const barIdx = Math.floor(step / STEPS_PER_BAR);
     const beatInBar = step % STEPS_PER_BAR;
     const bar = BGM_BARS[barIdx];
     const melodyRow = BGM_MELODY_BARS[barIdx];
+    const tr = preset.transpose;
 
     // 1. Warm upright bass (Beat 1 root, Beat 3 gentle fifth/passing tone)
     if (beatInBar === 0) {
-      this._bgmNote(m2f(bar.bass), atTime, BASE_STEP_SEC * 3.6, 'sine', 0.055, 0.02);
+      this._bgmNote(m2f(bar.bass + tr), atTime, stepSec * 3.6, 'sine', 0.055, 0.02);
     } else if (beatInBar === 4) {
-      this._bgmNote(m2f(bar.bass5), atTime, BASE_STEP_SEC * 3.0, 'sine', 0.042, 0.02);
+      this._bgmNote(m2f(bar.bass5 + tr), atTime, stepSec * 3.0, 'sine', 0.042, 0.02);
     }
 
     // 2. Soft rolled Rhodes electric piano chords (Beat 1 lush roll, Beat 5 light comp)
     if (beatInBar === 0) {
       bar.chord.forEach((midi, idx) => {
         const strum = idx * 0.024;
-        this._bgmNote(m2f(midi), atTime + strum, BASE_STEP_SEC * 5.2, 'sine', 0.017, 0.025);
-        this._bgmNote(m2f(midi), atTime + strum, BASE_STEP_SEC * 2.4, 'triangle', 0.007, 0.015);
+        this._bgmNote(m2f(midi + tr), atTime + strum, stepSec * 5.2, 'sine', 0.017, 0.025);
+        this._bgmNote(m2f(midi + tr), atTime + strum, stepSec * 2.4, 'triangle', 0.007, 0.015);
       });
     } else if (beatInBar === 5) {
       // Gentle bossa-style offbeat chord touch
       bar.chord.slice(0, 3).forEach((midi, idx) => {
-        this._bgmNote(m2f(midi), atTime + idx * 0.016, BASE_STEP_SEC * 2.1, 'sine', 0.011, 0.02);
+        this._bgmNote(m2f(midi + tr), atTime + idx * 0.016, stepSec * 2.1, 'sine', 0.011, 0.02);
       });
+    }
+
+    // Subtle soft shaker / brush pulse on off-beats during Fever Time
+    if (this._isFever && (beatInBar === 2 || beatInBar === 6)) {
+      this._bgmNote(m2f(96 + tr), atTime, 0.045, 'triangle', 0.009, 0.004);
     }
 
     // 3. Lyrical music-box / celesta melody
@@ -238,15 +285,15 @@ export class SoundSynth {
         if (melodyRow[k] === 0) sustainSteps++;
         else break;
       }
-      const dur = Math.min(BASE_STEP_SEC * (sustainSteps + 0.45), 1.45);
-      const freq = m2f(midiNote);
-      this._bgmNote(freq, atTime, dur, 'triangle', 0.026, 0.014);
+      const dur = Math.min(stepSec * (sustainSteps + 0.45), 1.45);
+      const freq = m2f(midiNote + tr);
+      this._bgmNote(freq, atTime, dur, preset.leadWave, 0.026, 0.014);
       // Warm bell overtone shimmer
-      this._bgmNote(freq * 2, atTime, dur * 0.45, 'sine', 0.0055, 0.01);
+      this._bgmNote(freq * 2, atTime, dur * 0.45, 'sine', preset.shimmer, 0.01);
 
-      // On even-numbered repeat cycles, add subtle upper-octave sparkle on Chorus & Bridge downbeats
-      if (this._bgmCycle % 2 === 1 && beatInBar === 0 && barIdx >= 16) {
-        this._bgmNote(m2f(midiNote + 12), atTime + 0.03, dur * 0.65, 'sine', 0.008, 0.015);
+      // On odd repeat cycles or during Fever, add gentle upper-octave sparkle on Bridge/Chorus downbeats
+      if ((this._bgmCycle % 2 === 1 || this._isFever) && beatInBar === 0 && barIdx >= 16) {
+        this._bgmNote(m2f(midiNote + tr + 12), atTime + 0.03, dur * 0.65, 'sine', 0.0085, 0.015);
       }
     }
   }
@@ -384,10 +431,25 @@ export class SoundSynth {
    * @param {number} combo
    */
   playMerge(tier, combo = 1) {
-    const idx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, tier - 2 + Math.min(3, combo - 1)));
+    const idx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, tier - 2 + Math.min(5, combo - 1)));
     const base = PENTATONIC_HZ[idx];
     this._tone(base, 0.18, 'triangle', 0.14, 0);
     this._tone(base * 1.5, 0.22, 'sine', 0.09, 0.045);
+    if (combo >= 3) {
+      this._tone(base * 2, 0.24, 'sine', 0.07, 0.085);
+    }
+  }
+
+  /**
+   * Celebratory chord arpeggio on combo milestones (x3, x5, x8, x10).
+   * @param {number} combo
+   */
+  playComboMilestone(combo) {
+    const shift = combo >= 8 ? 1.25 : combo >= 5 ? 1.12 : 1.0;
+    const notes = [659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((n, i) => {
+      this._tone(n * shift, 0.22, 'sine', 0.08, i * 0.04);
+    });
   }
 
   playOrderDelivered() {

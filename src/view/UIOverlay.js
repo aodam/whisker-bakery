@@ -445,6 +445,9 @@ export class UIOverlay {
       this.saveManager.markDirty();
       this.updateHUD();
     });
+    this.engine.on('comboMilestone', ({ combo }) => {
+      this.sound.playComboMilestone(combo);
+    });
     this.engine.on('spawn', () => {
       this.sound.playSpawn();
     });

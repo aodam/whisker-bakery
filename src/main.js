@@ -22,6 +22,7 @@ async function bootstrap() {
   const sound = new SoundSynth();
   sound.setMuted(engine.state.muted);
   sound.setBgmMuted(engine.state.bgmMuted);
+  sound.setMusicMood(engine.state.activeThemeIndex, engine.state.feverRemainingSec > 0);
 
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game-canvas'));
   const stageWrap = /** @type {HTMLElement} */ (document.getElementById('stage-wrap'));
@@ -95,6 +96,7 @@ async function bootstrap() {
       hudAccumulator += dtSec;
       if (hudAccumulator >= 0.15) {
         hudAccumulator = 0;
+        sound.setMusicMood(engine.state.activeThemeIndex, engine.state.feverRemainingSec > 0);
         ui.updateHUD();
         saveManager.maybeAutoSave();
       }

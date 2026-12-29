@@ -62,10 +62,18 @@ export class CanvasRenderer {
     /** @type {Map<string, number>} */
     this.orderSlide = new Map();
 
-    /** @type {{ fromX: number, fromY: number, toX: number, toY: number, tier: number, t: number, dur: number }[]} */
+    /** @type {{ fromX: number, fromY: number, toX: number, toY: number, tier: number, t: number, dur: number, targetCell?: number, arcHeight?: number }[]} */
     this.flyingAnims = [];
+    /** @type {Set<number>} Cells temporarily hidden while an oven spawn arc is in flight */
+    this._inFlightSpawnCells = new Set();
 
-    /** @type {{ x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number, color: string, kind: 'circle' | 'star' | 'heart' }[]} */
+    /** @type {{ x: number, y: number, r: number, maxR: number, color: string, life: number, maxLife: number }[]} */
+    this.rings = [];
+    this.screenShake = 0;
+    this.screenShakeMag = 0;
+    this._steamTimer = 0;
+
+    /** @type {{ x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number, color: string, kind: 'circle' | 'star' | 'heart' | 'steam' }[]} */
     this.particles = [];
     /** @type {{ x: number, y: number, text: string, color: string, life: number, maxLife: number, scale: number }[]} */
     this.floaters = [];
@@ -77,11 +85,25 @@ export class CanvasRenderer {
   }
 
   _bindEngineEvents() {
-    this.engine.on('spawn', ({ index }) => {
-      this.cellScale[index] = 0.25;
+    this.engine.on('spawn', ({ index, item }) => {
       const cell = this.layout.cellRects[index];
-      if (cell) {
-        this.spawnParticles(cell.x + cell.w / 2, cell.y + cell.h / 2, '#FFF1D0', 8, 'circle');
+      const o = this.layout.ovenRect;
+      if (cell && o && item) {
+        this._inFlightSpawnCells.add(index);
+        this.flyingAnims.push({
+          fromX: o.x + o.h * 0.52,
+          fromY: o.y + o.h * 0.45,
+          toX: cell.x + cell.w / 2,
+          toY: cell.y + cell.h / 2,
+          tier: item.tier,
+          t: 0,
+          dur: 0.21,
+          targetCell: index,
+          arcHeight: 42,
+        });
+        this.spawnParticles(o.x + o.h * 0.52, o.y + 4, 'rgba(255, 250, 240, 0.85)', 4, 'steam');
+      } else {
+        this.cellScale[index] = 0.25;
       }
       this.ovenScale = 1.1;
     });
@@ -154,6 +176,7 @@ export class CanvasRenderer {
     });
 
     this.engine.on('boardSorted', () => {
+      this._inFlightSpawnCells.clear();
       this.sortScale = 0.86;
       const size = this.engine.getBoardSize();
       for (let i = 0; i < size; i++) {
@@ -161,7 +184,19 @@ export class CanvasRenderer {
       }
     });
 
+    this.engine.on('reset', () => {
+      this._inFlightSpawnCells.clear();
+      this.flyingAnims.length = 0;
+      this.rings.length = 0;
+    });
+
+    this.engine.on('saveImported', () => {
+      this._inFlightSpawnCells.clear();
+      this.flyingAnims.length = 0;
+    });
+
     this.engine.on('boardExpanded', () => {
+      this._inFlightSpawnCells.clear();
       this.layout = this._computeLayout(this.width, this.height);
       this.spawnParticles(this.width / 2, this.layout.boardRect.y + this.layout.boardRect.h, '#FFD700', 26, 'star');
     });
@@ -206,21 +241,36 @@ export class CanvasRenderer {
       }
 
       const dessert = getDessert(tier);
+      this.spawnRing(cx, cy, toCell.w * (combo >= 3 ? 0.92 : 0.7), combo >= 3 ? '#FF5C8A' : '#FFD166', 0.34);
       this.spawnParticles(cx, cy, dessert.primary, 14, 'star');
       this.spawnParticles(cx, cy, '#FFD166', 10, 'circle');
+      if (tier >= 6 || combo >= 3) {
+        this.triggerShake(combo >= 5 || tier >= 9 ? 2.6 : 1.7, 0.14);
+      }
       this.spawnFloater(cx, cy - toCell.h * 0.25, `+${formatCoins(bonusCoins)} G`, '#F4A261', 1.1);
       if (combo >= 2) {
         this.spawnFloater(
           cx,
           cy - toCell.h * 0.55,
           `${t(this.engine.state.locale, 'combo')} ×${combo}!`,
-          '#FF5C8A',
-          1.22
+          combo >= 5 ? '#D97706' : '#FF5C8A',
+          Math.min(1.42, 1.18 + combo * 0.03)
         );
       }
       if (isNewDiscovery) {
+        this.spawnRing(cx, cy, toCell.w * 1.15, '#FFD700', 0.45);
         this.spawnParticles(cx, cy, '#FFD700', 22, 'star');
       }
+    });
+
+    this.engine.on('comboMilestone', ({ combo, toIdx }) => {
+      const cell = this.layout.cellRects[toIdx];
+      if (!cell) return;
+      const cx = cell.x + cell.w / 2;
+      const cy = cell.y + cell.h / 2;
+      this.spawnRing(cx, cy, cell.w * 1.25, '#FF5C8A', 0.42);
+      this.spawnParticles(cx, cy, '#FFD700', 14, 'star');
+      this.triggerShake(2.4, 0.16);
     });
 
     this.engine.on('orderArrived', ({ order }) => {
@@ -240,12 +290,16 @@ export class CanvasRenderer {
       const target = this.layout.orderRects.find((o) => o.orderId === order.id);
       const cx = target ? target.rect.x + target.rect.w / 2 : this.width / 2;
       const cy = target ? target.rect.y + target.rect.h / 2 : this.layout.counterRect.y + 40;
+      this.spawnRing(cx, cy, order.isVip ? 68 : 48, order.isVip ? '#F59E0B' : '#52B788', 0.36);
       this.spawnParticles(cx, cy, '#FF758F', order.isVip ? 16 : 10, 'heart');
       this.spawnParticles(cx, cy, '#FFD166', order.isVip ? 22 : 14, 'star');
+      if (order.isVip) this.triggerShake(2.4, 0.16);
       this.spawnFloater(cx, cy - 10, `+${formatCoins(reward)} G`, order.isVip ? '#D97706' : '#E09F1F', order.isVip ? 1.45 : 1.3);
     });
 
     this.engine.on('feverStart', () => {
+      this.triggerShake(2.8, 0.2);
+      this.spawnRing(this.width / 2, this.height * 0.34, 110, '#FFB703', 0.5);
       this.spawnParticles(this.width / 2, this.height * 0.3, '#FFD700', 28, 'star');
       this.spawnFloater(
         this.width / 2,
@@ -257,6 +311,9 @@ export class CanvasRenderer {
     });
 
     this.engine.on('branchOpened', ({ branchCount }) => {
+      this.triggerShake(3.0, 0.22);
+      this._inFlightSpawnCells.clear();
+      this.spawnRing(this.width / 2, this.height * 0.45, 130, '#FFD700', 0.55);
       this.spawnParticles(this.width / 2, this.height * 0.45, '#FFD700', 36, 'star');
       this.spawnParticles(this.width / 2, this.height * 0.45, '#FF8FA3', 18, 'heart');
       this.spawnFloater(
@@ -405,14 +462,55 @@ export class CanvasRenderer {
   }
 
   /**
+   * Subtle damped camera shake for satisfying merges & milestones.
+   * @param {number} magnitude px
+   * @param {number} durationSec
+   */
+  triggerShake(magnitude = 2.0, durationSec = 0.14) {
+    this.screenShakeMag = Math.max(this.screenShakeMag, Math.min(3.2, magnitude));
+    this.screenShake = Math.max(this.screenShake, durationSec);
+  }
+
+  /**
+   * Expanding celebratory ripple ring.
+   * @param {number} x
+   * @param {number} y
+   * @param {number} maxR
+   * @param {string} color
+   * @param {number} [maxLife]
+   */
+  spawnRing(x, y, maxR, color, maxLife = 0.35) {
+    if (this.rings.length > 16) this.rings.shift();
+    this.rings.push({ x, y, r: 8, maxR, color, life: 0, maxLife });
+  }
+
+  /**
    * @param {number} x
    * @param {number} y
    * @param {string} color
    * @param {number} count
-   * @param {'circle' | 'star' | 'heart'} kind
+   * @param {'circle' | 'star' | 'heart' | 'steam'} kind
    */
   spawnParticles(x, y, color, count, kind) {
+    const MAX_PARTICLES = 90;
     for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_PARTICLES) {
+        this.particles.shift();
+      }
+      if (kind === 'steam') {
+        this.particles.push({
+          x: x + (Math.random() - 0.5) * 18,
+          y,
+          vx: (Math.random() - 0.5) * 16,
+          vy: -24 - Math.random() * 26,
+          life: 0,
+          maxLife: 0.55 + Math.random() * 0.35,
+          size: 4 + Math.random() * 4.5,
+          color,
+          kind: 'steam',
+        });
+        continue;
+      }
       const ang = Math.random() * Math.PI * 2;
       const spd = 48 + Math.random() * 135;
       this.particles.push({
@@ -472,7 +570,38 @@ export class CanvasRenderer {
     for (let i = this.flyingAnims.length - 1; i >= 0; i--) {
       const a = this.flyingAnims[i];
       a.t += dtSec;
-      if (a.t >= a.dur) this.flyingAnims.splice(i, 1);
+      if (a.t >= a.dur) {
+        if (typeof a.targetCell === 'number') {
+          this._inFlightSpawnCells.delete(a.targetCell);
+          this.cellScale[a.targetCell] = 1.28;
+          this.spawnParticles(a.toX, a.toY, '#FFF1D0', 7, 'circle');
+        }
+        this.flyingAnims.splice(i, 1);
+      }
+    }
+
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const rg = this.rings[i];
+      rg.life += dtSec;
+      if (rg.life >= rg.maxLife) {
+        this.rings.splice(i, 1);
+      } else {
+        const p = rg.life / rg.maxLife;
+        rg.r = 8 + (rg.maxR - 8) * (1 - Math.pow(1 - p, 2));
+      }
+    }
+
+    if (this.screenShake > 0) {
+      this.screenShake = Math.max(0, this.screenShake - dtSec);
+      if (this.screenShake === 0) this.screenShakeMag = 0;
+    }
+
+    // Gentle cozy oven steam puff every ~1.1s while baking
+    this._steamTimer += dtSec;
+    if (this._steamTimer >= 1.1 && this.engine.getEmptyIndices().length > 0) {
+      this._steamTimer = 0;
+      const o = this.layout.ovenRect;
+      this.spawnParticles(o.x + o.h * 0.52, o.y + 6, 'rgba(255, 252, 245, 0.72)', 1, 'steam');
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -484,7 +613,11 @@ export class CanvasRenderer {
       }
       p.x += p.vx * dtSec;
       p.y += p.vy * dtSec;
-      p.vy += (p.kind === 'heart' ? -30 : 250) * dtSec;
+      if (p.kind === 'steam') {
+        p.size += dtSec * 4.5;
+      } else {
+        p.vy += (p.kind === 'heart' ? -30 : 250) * dtSec;
+      }
     }
 
     for (let i = this.floaters.length - 1; i >= 0; i--) {
@@ -500,10 +633,17 @@ export class CanvasRenderer {
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
+    if (this.screenShake > 0 && this.screenShakeMag > 0) {
+      const k = Math.min(1, this.screenShake / 0.14);
+      const sx = (Math.random() - 0.5) * 2 * this.screenShakeMag * k;
+      const sy = (Math.random() - 0.5) * 2 * this.screenShakeMag * k;
+      ctx.translate(sx, sy);
+    }
 
     this._drawBackground(ctx);
     this._drawCounterAndOrders(ctx);
     this._drawBoard(ctx);
+    this._drawComboMeter(ctx);
     this._drawHoverTooltip(ctx);
     this._drawFlyingMerges(ctx);
     this._drawTutorialHint(ctx);
@@ -795,7 +935,7 @@ export class CanvasRenderer {
       }
       ctx.stroke();
 
-      if (item) {
+      if (item && !this._inFlightSpawnCells.has(i)) {
         ctx.save();
         if (isSource) ctx.globalAlpha = 0.28;
         const cx = cell.x + cell.w / 2;
@@ -815,6 +955,50 @@ export class CanvasRenderer {
       }
     }
 
+    ctx.restore();
+  }
+
+  /**
+   * Floating live Combo Chain meter pill at top-right edge of the tray when streak >= 2.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawComboMeter(ctx) {
+    const combo = this.engine.getComboState();
+    if (combo.count < 2) return;
+
+    const loc = this.engine.state.locale;
+    const bonusPct = Math.round((combo.bonusMult - 1) * 100);
+    const text = `🔥 ${t(loc, 'combo')} ×${combo.count} · +${bonusPct}%`;
+
+    ctx.save();
+    ctx.font = '900 11.5px system-ui, -apple-system, sans-serif';
+    const pillW = Math.min(this.layout.boardRect.w - 16, ctx.measureText(text).width + 22);
+    const pillH = 24;
+    const px = this.layout.boardRect.x + this.layout.boardRect.w - pillW - 6;
+    const py = Math.max(this.layout.counterRect.y + this.layout.counterRect.h + 2, this.layout.boardRect.y - 12);
+
+    const pulse = 1 + Math.sin(this.time * 12) * 0.03;
+    ctx.translate(px + pillW / 2, py + pillH / 2);
+    ctx.scale(pulse, pulse);
+    ctx.translate(-pillW / 2, -pillH / 2);
+
+    roundRectPath(ctx, 0, 0, pillW, pillH, 12);
+    ctx.fillStyle = combo.count >= 5 ? '#D97706' : '#FF5C8A';
+    ctx.fill();
+    ctx.strokeStyle = '#5C3D2E';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Subtle remaining-window progress strip at bottom of pill
+    const barW = Math.max(4, (pillW - 14) * combo.remainingRatio);
+    roundRectPath(ctx, 7, pillH - 4.5, barW, 2.5, 1.2);
+    ctx.fillStyle = '#FFF3B0';
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, pillW / 2, pillH * 0.44, pillW - 10);
     ctx.restore();
   }
 
@@ -855,12 +1039,15 @@ export class CanvasRenderer {
     for (const a of this.flyingAnims) {
       const p = Math.min(1, a.t / a.dur);
       const ease = 1 - Math.pow(1 - p, 2);
+      const arcH = a.arcHeight || 18;
       const x = a.fromX + (a.toX - a.fromX) * ease;
-      const y = a.fromY + (a.toY - a.fromY) * ease - Math.sin(p * Math.PI) * 18;
+      const y = a.fromY + (a.toY - a.fromY) * ease - Math.sin(p * Math.PI) * arcH;
+      const isSpawn = typeof a.targetCell === 'number';
+      const sc = isSpawn ? 0.55 + 0.45 * ease : 1 - p * 0.15;
       ctx.save();
-      ctx.globalAlpha = 1 - p * 0.4;
-      drawDessert(ctx, a.tier, x, y, this.layout.cellSize * 0.4 * (1 - p * 0.15), {
-        showBadge: false,
+      ctx.globalAlpha = isSpawn ? 0.95 : 1 - p * 0.4;
+      drawDessert(ctx, a.tier, x, y, this.layout.cellSize * 0.4 * sc, {
+        showBadge: isSpawn,
         time: this.time,
       });
       ctx.restore();
@@ -1140,10 +1327,22 @@ export class CanvasRenderer {
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawParticlesAndFloaters(ctx) {
+    for (const rg of this.rings) {
+      const alpha = Math.max(0, 1 - rg.life / rg.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = Math.max(1.5, 4.2 * alpha);
+      ctx.beginPath();
+      ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     for (const p of this.particles) {
       const alpha = Math.max(0, 1 - p.life / p.maxLife);
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = p.kind === 'steam' ? alpha * 0.55 : alpha;
       if (p.kind === 'star') {
         drawStar(ctx, p.x, p.y, p.size * 1.15, p.color, '#5C3D2E');
       } else if (p.kind === 'heart') {
